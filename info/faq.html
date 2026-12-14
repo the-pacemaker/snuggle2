@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Snuggle FAQ — Answers on Privacy, Local Movies, Subtitles &amp; Video Calls</title>
+  <meta name="description" content="Frequently asked questions about Snuggle: accounts, free access, watching downloaded movies without uploading, MKV subtitles, WebRTC encryption, co-op games, and room codes.">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  <link rel="canonical" href="https://snuggle07.onrender.com/faq">
+  <link rel="alternate" type="text/markdown" title="Markdown version" href="https://snuggle07.onrender.com/faq.md">
+  <link rel="alternate" type="text/plain" title="LLMs.txt" href="https://snuggle07.onrender.com/llms.txt">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Snuggle">
+  <meta property="og:title" content="Snuggle FAQ — Privacy, Subtitles, Video Calls &amp; Co-op Games">
+  <meta property="og:description" content="Clear answers on how Snuggle works for watching YouTube, syncing local movies with subtitles, playing co-op games, and making encrypted video calls.">
+  <meta property="og:url" content="https://snuggle07.onrender.com/faq">
+  <meta property="og:image" content="https://snuggle07.onrender.com/assets/og-snuggle.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Snuggle FAQ — Watch Together &amp; Co-op Hangout Questions">
+  <meta name="twitter:description" content="Everything you need to know about Snuggle rooms, local MP4/MKV movie sync, subtitle sharing, and encrypted WebRTC video calls.">
+  <meta name="twitter:image" content="https://snuggle07.onrender.com/assets/og-snuggle.png">
+  <meta name="theme-color" content="#3c280d">
+
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Pacifico&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/info-pages.css">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "FAQPage",
+        "@id": "https://snuggle07.onrender.com/faq#webpage",
+        "url": "https://snuggle07.onrender.com/faq",
+        "name": "Snuggle Frequently Asked Questions",
+        "isPartOf": { "@id": "https://snuggle07.onrender.com/#website" },
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What is Snuggle?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Snuggle (snuggle07.onrender.com) is a free, browser-based watch-together and co-op hangout web app designed for two people. Inside one private room, both people can stay on an encrypted WebRTC video call while watching YouTube together, playing downloaded movies in sync, or playing cooperative games."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Do I need to create an account or download an app to use Snuggle?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Snuggle requires zero registration, zero sign-in, and zero app installation. Open snuggle07.onrender.com in any modern browser, click Create a Room, and share the 6-character room code or invite link."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Is Snuggle free to use?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Private rooms, YouTube watch-together, local movie playback with subtitle sharing, co-op games, and WebRTC video calling on Snuggle are completely free."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does watching downloaded movies together work without uploading?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "In Snuggle's Movies room, both users choose the same local video file (MP4, MKV, WebM, or MOV) on their own devices. The video never uploads to any server; Snuggle plays each local file directly in the browser and synchronizes play, pause, seek, drift correction, and shared .srt or .ass subtitles over WebSockets."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does Snuggle support MKV files and subtitles?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Snuggle includes client-side Matroska (.mkv) support with in-browser ffmpeg.wasm remuxing and embedded text subtitle extraction, plus external .srt and .ass subtitle sharing (up to 4 MB) with synchronized timing offsets."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Are video calls on Snuggle encrypted?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Snuggle video and audio calls run over peer-to-peer WebRTC DTLS/SRTP encryption with STUN and TURN relay fallback, and can be minimized into a floating Picture-in-Picture window while watching videos or playing games."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What games can two people play together on Snuggle?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Snuggle includes real-time cooperative word games (Wordle, Connections, and Strands) and retro NES 2-player co-op arcade games (Battle City and Contra) where both players share control."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How long do Snuggle room codes stay active?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Rooms stay active while participants are connected and automatically expire after 60 minutes of inactivity once empty."
+            }
+          }
+        ]
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Snuggle Home", "item": "https://snuggle07.onrender.com/" },
+          { "@type": "ListItem", "position": 2, "name": "FAQ", "item": "https://snuggle07.onrender.com/faq" }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <div class="info-wrap">
+    <header class="info-topbar">
+      <a class="info-brand" href="/">Snuggle</a>
+      <nav class="info-nav" aria-label="Information pages">
+        <a href="/">Open App</a>
+        <a href="/about">About</a>
+        <a href="/features">Features</a>
+        <a href="/co-op-games">Co-op Games</a>
+        <a href="/faq" aria-current="page">FAQ</a>
+      </nav>
+    </header>
+
+    <nav class="info-breadcrumb" aria-label="Breadcrumb">
+      <a href="/">Snuggle</a> / <span>FAQ</span>
+    </nav>
+
+    <main>
+      <article>
+        <h1>Snuggle Frequently Asked Questions</h1>
+        <p class="info-lead">
+          Direct, factual answers about how <strong>Snuggle</strong> (<a href="https://snuggle07.onrender.com/">snuggle07.onrender.com</a>) handles rooms, zero-upload local movie playback, subtitle sharing, WebRTC encryption, and co-op games.
+        </p>
+
+        <section class="info-faq-item">
+          <h2>What is Snuggle?</h2>
+          <p>Snuggle (<code>snuggle07.onrender.com</code>) is a free, browser-based watch-together and co-op hangout web app designed for two people. Inside one private room, both people can stay on an encrypted WebRTC video call while watching YouTube together, playing downloaded movies in sync, or playing cooperative games.</p>
+        </section>
+
+        <section class="info-faq-item">
+          <h2>Do I need to create an account or download an app to use Snuggle?</h2>
+          <p>No. Snuggle requires zero registration, zero sign-in, and zero app installation. Open <a href="/">snuggle07.onrender.com</a> in any modern browser, click <strong>Create a Room</strong>, and share the 6-character room code or invite link.</p>
+        </section>
+
+        <section class="info-faq-item">
+          <h2>Is Snuggle free to use?</h2>
+          <p>Yes. Private rooms, YouTube watch-together, local movie playback with subtitle sharing, co-op games, and WebRTC video calling on Snuggle are completely free.</p>
+        </section>
+
+        <section class="info-faq-item">
+          <h2>How does watching downloaded movies together work without uploading?</h2>
+          <p>In Snuggle's Movies room, both users choose the same local video file (<code>MP4</code>, <code>MKV</code>, <code>WebM</code>, or <code>MOV</code>) on their own devices. The video never uploads to any server; Snuggle plays each local file directly in the browser and synchronizes play, pause, seek, drift correction, and shared <code>.srt</code> or <code>.ass</code> subtitles over WebSockets.</p>
+        </section>
+
+        <section class="info-faq-item">
+          <h2>Does Snuggle support MKV files and subtitles?</h2>
+          <p>Yes. Snuggle includes client-side Matroska (<code>.mkv</code>) support with in-browser <code>ffmpeg.wasm</code> remuxing and embedded text subtitle extraction, plus external <code>.srt</code> and <code>.ass</code> subtitle sharing (up to 4 MB) with synchronized timing offsets.</p>
+        </section>
+
+        <section class="info-faq-item">
+          <h2>Are video calls on Snuggle encrypted?</h2>
+          <p>Yes. Snuggle video and audio calls run over peer-to-peer WebRTC DTLS/SRTP encryption with STUN and TURN relay fallback, and can be minimized into a floating Picture-in-Picture window while watching videos or playing games.</p>
+        </section>
+
+        <section class="info-faq-item">
+          <h2>What games can two people play together on Snuggle?</h2>
+          <p>Snuggle includes real-time cooperative word games (<strong>Wordle</strong>, <strong>Connections</strong>, and <strong>Strands</strong>) and retro NES 2-player co-op arcade games (<strong>Battle City</strong> and <strong>Contra</strong>) where both players share control. See <a href="/co-op-games">Co-op Games on Snuggle</a> for details.</p>
+        </section>
+
+        <section class="info-faq-item">
+          <h2>How long do Snuggle room codes stay active?</h2>
+          <p>Rooms stay active while participants are connected and automatically expire after 60 minutes of inactivity once empty.</p>
+        </section>
+
+        <div class="info-cta">
+          <div>
+            <strong>Still have a question or feedback?</strong><br>
+            <span>Reach out directly at <a href="mailto:snuggle_support@proton.me">snuggle_support@proton.me</a> or jump into a room.</span>
+          </div>
+          <a class="info-cta__btn" href="/">Open Snuggle</a>
+        </div>
+      </article>
+    </main>
+
+    <footer class="info-footer">
+      <span>Snuggle · Contact: <a href="mailto:snuggle_support@proton.me">snuggle_support@proton.me</a></span>
+      <div class="info-footer__links">
+        <a href="/about">About</a>
+        <a href="/features">Features</a>
+        <a href="/co-op-games">Co-op Games</a>
+        <a href="/llms.txt">llms.txt</a>
+        <a href="/faq.md">Markdown</a>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>

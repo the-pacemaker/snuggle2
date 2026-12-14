@@ -21,12 +21,19 @@ const { attachBattleCitySignaling } = require('./bcoop/ws-adapter');
 const { attachContraSignaling } = require('./ccoop/ws-adapter');
 const { mintToken, verifyToken } = require('./coop/mint-token');
 const { getIceServers } = require('./ice-servers');
+const {
+  seoHeadersMiddleware,
+  createSeoRouter,
+  notFoundHandler
+} = require('./seo');
 const COOP_SIGNAL_SECRET = process.env.COOP_SIGNAL_SECRET || 'snuggle-coop-secret-key-12345';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
 app.set('trust proxy', 1); // Trust first proxy for secure cookies
+app.disable('x-powered-by');
+app.use(seoHeadersMiddleware);
 
 const SESSION_SECRET = process.env.SESSION_SECRET || 'snuggle-stats-fallback-secret-change-me';
 app.use(session({
@@ -137,6 +144,9 @@ app.get('/api/coop-token', (req, res) => {
     return res.status(500).json({ error: err.message });
   }
 });
+
+// Mount SEO, sitemap, robots, llms.txt, and informational discovery routes
+app.use(createSeoRouter());
 
 // Serve the frontend static files from the root of snuggle
 app.use(express.static(path.join(__dirname, '..')));
@@ -324,6 +334,9 @@ app.get('/health/rooms', (req, res) => {
     uptime: process.uptime()
   });
 });
+
+// Clean 404 handler (noindex) for unmatched paths
+app.use(notFoundHandler);
 
 // --- Graceful Shutdown ---
 process.on('SIGTERM', shutdown);

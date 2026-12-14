@@ -25,8 +25,6 @@ let syncGuardCount = 0;       // Counter-based guard: >0 means suppress re-broad
 let usersCount  = 0;
 let pendingSnapshot = null;
 let pendingLoad     = null;   // Deferred loadQueueItem when player not ready yet
-let isAutoplayMuted = false;  // Remote first video starts muted to allow instant autoplay without clicks
-let hasUserInteracted = false; // Tracks if user has unmuted or interacted with controls
 
 let queue       = [];         // Array of { videoId, title, thumbnail }
 let currentIdx  = -1;         // Currently playing queue index
@@ -63,15 +61,6 @@ const codeCopied     = document.getElementById('yt-code-copied');
 const statusDot      = document.getElementById('yt-status-dot');
 const statusLabel    = document.getElementById('yt-status-label');
 const playerEmpty    = document.getElementById('yt-player-empty');
-const unmutePill     = document.getElementById('yt-unmute-pill');
-
-function showUnmutePill() {
-  if (unmutePill) unmutePill.hidden = false;
-}
-
-function hideUnmutePill() {
-  if (unmutePill) unmutePill.hidden = true;
-}
 const nowPlayingBar  = document.getElementById('yt-now-playing');
 const nowPlayingLbl  = document.getElementById('yt-now-playing-label');
 const prevBtn        = document.getElementById('yt-prev-btn');
@@ -172,41 +161,17 @@ function onPlayerReady() {
     applySnapshot(pendingSnapshot);
     pendingSnapshot = null;
   } else if (pendingLoad) {
-    if (pendingLoad.isRemote && !hasUserInteracted) {
-      isAutoplayMuted = true;
-      if (player.mute) player.mute();
-      showUnmutePill();
-    }
     loadQueueItem(pendingLoad.index, false, pendingLoad.position);
     pendingLoad = null;
   }
 }
 
 function onPlayerStateChange(event) {
-  // Check if user unmuted natively via YouTube controls
-  if (isAutoplayMuted && player && player.isMuted && !player.isMuted()) {
-    isAutoplayMuted = false;
-    hasUserInteracted = true;
-    hideUnmutePill();
-  }
-
   // If this state change was caused by a sync action from peer, ignore
   if (isSyncing()) return;
 
   const state = event.data;
   const pos   = player.getCurrentTime ? player.getCurrentTime() : 0;
-
-  // If autoplay was muted and the local user tapped the video to unmute,
-  // YouTube pauses on the first tap. Intercept this local tap, unmute, and resume playing.
-  if (isAutoplayMuted && state === YT.PlayerState.PAUSED) {
-    isAutoplayMuted = false;
-    hasUserInteracted = true;
-    hideUnmutePill();
-    enterSyncGuard();
-    if (player.unMute) player.unMute();
-    if (player.playVideo) player.playVideo();
-    return;
-  }
 
   if (state === YT.PlayerState.PLAYING) {
     // Update lastKnownPos so the seek detector doesn't fire on natural play start
@@ -251,13 +216,6 @@ function startSeekPolling() {
     if (!playerReady || !player.getPlayerState || isSyncing()) return;
     const state = player.getPlayerState();
     if (state !== YT.PlayerState.PLAYING && state !== YT.PlayerState.PAUSED) return;
-
-    // Check if user unmuted natively via YouTube controls while polling
-    if (isAutoplayMuted && player.isMuted && !player.isMuted()) {
-      isAutoplayMuted = false;
-      hasUserInteracted = true;
-      hideUnmutePill();
-    }
 
     const currentPos = player.getCurrentTime();
     // Expected position: lastKnownPos + elapsed time (for playing) or same (for paused)
@@ -532,11 +490,6 @@ function applySnapshot(snap) {
         player.cueVideoById({ videoId: video.videoId, startSeconds: pos });
       } else {
         // PLAYING or other state: loadVideoById starts playback
-        if (!hasUserInteracted) {
-          isAutoplayMuted = true;
-          if (player.mute) player.mute();
-          showUnmutePill();
-        }
         player.loadVideoById({ videoId: video.videoId, startSeconds: pos });
       }
     }
@@ -552,11 +505,6 @@ function syncPlay(position) {
     const diff = Math.abs(player.getCurrentTime() - position);
     if (diff > SEEK_THRESHOLD_S) player.seekTo(position, true);
     lastKnownPos = position;
-  }
-  if (!hasUserInteracted && (!player.getPlayerState || player.getPlayerState() !== YT.PlayerState.PLAYING)) {
-    isAutoplayMuted = true;
-    if (player.mute) player.mute();
-    showUnmutePill();
   }
   player.playVideo();
 }
@@ -585,9 +533,6 @@ function addToQueue(video, broadcast = true) {
   renderQueue();
 
   if (broadcast) {
-    hasUserInteracted = true;
-    isAutoplayMuted = false;
-    hideUnmutePill();
     sendWS({ type: 'yt_queue_add', video });
 
     // Auto-load first video only if we are the ones adding it
@@ -634,17 +579,12 @@ function loadQueueItem(index, broadcast = true, position = 0) {
 
   enterSyncGuard();
   if (playerReady) {
-    if (!broadcast && !hasUserInteracted) {
-      isAutoplayMuted = true;
-      if (player.mute) player.mute();
-      showUnmutePill();
-    }
     player.loadVideoById({ videoId: video.videoId, startSeconds: position });
     // Update lastKnownPos so seek detector doesn't false-trigger
     lastKnownPos = position;
   } else {
     // Defer the actual video load until player is ready
-    pendingLoad = { index, position, isRemote: !broadcast };
+    pendingLoad = { index, position };
   }
 
   nowPlayingLbl.innerHTML = `
@@ -685,8 +625,6 @@ function resetPlayer() {
   currentIdx = -1;
   if (playerReady) player.stopVideo();
   playerEmpty.style.display = 'flex';
-  isAutoplayMuted = false;
-  hideUnmutePill();
   nowPlayingLbl.innerHTML = `
     <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg>
     Nothing playing

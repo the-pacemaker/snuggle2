@@ -4,14 +4,115 @@
   <meta name="format-detection" content="telephone=no">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Welcome — Snuggle</title>
+  <title>Snuggle — Watch Videos, Play Co-op Games &amp; Video Call Together</title>
+  <meta name="description" content="Snuggle is a free browser-based hangout room for two: watch YouTube and local movies in sync with subtitles, play co-op games, and stay on encrypted video call. No sign-up required.">
+  <meta name="application-name" content="Snuggle">
+  <meta name="author" content="Snuggle">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  <link rel="canonical" href="https://snuggle07.onrender.com/">
+  <link rel="sitemap" type="application/xml" title="Sitemap" href="https://snuggle07.onrender.com/sitemap.xml">
+  <link rel="alternate" type="text/plain" title="LLMs.txt" href="https://snuggle07.onrender.com/llms.txt">
+  <link rel="alternate" type="text/markdown" title="Snuggle Full Documentation (Markdown)" href="https://snuggle07.onrender.com/llms-full.txt">
+
+  <!-- Open Graph / Social Sharing -->
   <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Snuggle">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:title" content="Snuggle — Watch Videos, Play Co-op Games &amp; Video Call Together">
+  <meta property="og:description" content="A cozy place where two can hang out together from anywhere: watch YouTube and downloaded movies in sync, play co-op games, and stay on encrypted video call.">
+  <meta property="og:url" content="https://snuggle07.onrender.com/">
+  <meta property="og:image" content="https://snuggle07.onrender.com/assets/og-snuggle.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Snuggle — A place where two can hang out together: Synced YouTube, Local Movies + Subtitles, Co-op Games, and Encrypted Video Call">
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Snuggle — Watch Together, Co-op Games &amp; Video Call">
+  <meta name="twitter:description" content="Free browser hangout room for two: synced YouTube, zero-upload local movie playback with subtitles, co-op games, and encrypted video call.">
+  <meta name="twitter:image" content="https://snuggle07.onrender.com/assets/og-snuggle.png">
+  <meta name="twitter:image:alt" content="Snuggle Watch Together and Co-op Hangout Room">
+
+  <!-- Icons & PWA Manifest -->
   <meta name="theme-color" content="#3c280d">
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+
+  <!-- Fonts & Styles -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;800&display=swap" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Pacifico&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/styles.css?v=2">
+
+  <!-- Structured Data (Entity Disambiguation & Rich Search / LLM Context) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": "https://snuggle07.onrender.com/#organization",
+        "name": "Snuggle",
+        "alternateName": ["Snuggle App", "Snuggle Watch Together", "Snuggle07"],
+        "url": "https://snuggle07.onrender.com/",
+        "logo": {
+          "@type": "ImageObject",
+          "url": "https://snuggle07.onrender.com/assets/icon-512.png",
+          "width": 512,
+          "height": 512
+        },
+        "email": "snuggle_support@proton.me",
+        "description": "Snuggle is a free browser-based watch-together, real-time co-op gaming, and peer-to-peer encrypted video call web application for two people.",
+        "knowsAbout": [
+          "Synchronized YouTube watch parties",
+          "Local video file co-watching without server uploads",
+          "Real-time cooperative browser games",
+          "WebRTC peer-to-peer encrypted video calling"
+        ]
+      },
+      {
+        "@type": "WebSite",
+        "@id": "https://snuggle07.onrender.com/#website",
+        "name": "Snuggle",
+        "alternateName": ["Snuggle Watch Together", "Snuggle07"],
+        "url": "https://snuggle07.onrender.com/",
+        "publisher": { "@id": "https://snuggle07.onrender.com/#organization" },
+        "description": "A place where two can hang out together, from anywhere — watch videos, play co-op games, and stay on video call.",
+        "inLanguage": "en"
+      },
+      {
+        "@type": "WebApplication",
+        "@id": "https://snuggle07.onrender.com/#app",
+        "name": "Snuggle",
+        "url": "https://snuggle07.onrender.com/",
+        "applicationCategory": "SocialNetworkingApplication",
+        "operatingSystem": "Web Browser (iOS, Android, Windows, macOS, Linux)",
+        "browserRequirements": "Modern web browser with WebSocket and WebRTC support",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "screenshot": "https://snuggle07.onrender.com/assets/og-snuggle.png",
+        "image": "https://snuggle07.onrender.com/assets/og-snuggle.png",
+        "publisher": { "@id": "https://snuggle07.onrender.com/#organization" },
+        "description": "Free instant private hangout rooms for two people to watch YouTube together, watch local MP4/MKV/WebM/MOV movies with synced subtitles, play co-op Wordle, Connections, Strands, Battle City, and Contra, and talk on an encrypted WebRTC video call.",
+        "featureList": [
+          "Instant 6-character private hangout rooms with no account or sign-up required",
+          "Synchronized YouTube search, shared queue, and play/pause/seek playback",
+          "Zero-upload local movie playback (MP4, MKV, WebM, MOV) with chunked .srt/.ass subtitle sharing",
+          "Real-time cooperative Wordle, Connections, Strands, Battle City, and Contra",
+          "End-to-end encrypted peer-to-peer WebRTC video and audio call with floating Picture-in-Picture"
+        ]
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
   <main class="home" id="welcome-lobby">
@@ -80,9 +181,20 @@
         </div>
       </div>
     </nav>
-    <p style="text-align: center; color: white; margin-top: 40px; font-size: 14px; opacity: 0.8;">
-      For suggestions or issues, contact: <a href="mailto:snuggle_support@proton.me" style="color: white; text-decoration: underline;">snuggle_support@proton.me</a>
-    </p>
+    <footer class="home__footer" style="text-align: center; color: white; margin-top: 40px; font-size: 14px; opacity: 0.8;">
+      <p>
+        For suggestions or issues, contact: <a href="mailto:snuggle_support@proton.me" style="color: white; text-decoration: underline;">snuggle_support@proton.me</a>
+      </p>
+      <nav aria-label="About Snuggle" style="margin-top: 10px; font-size: 12px; opacity: 0.65; display: flex; justify-content: center; flex-wrap: wrap; gap: 10px;">
+        <a href="/about" style="color: white; text-decoration: underline;">About</a>
+        <span aria-hidden="true">&middot;</span>
+        <a href="/features" style="color: white; text-decoration: underline;">Features</a>
+        <span aria-hidden="true">&middot;</span>
+        <a href="/co-op-games" style="color: white; text-decoration: underline;">Co-op Games</a>
+        <span aria-hidden="true">&middot;</span>
+        <a href="/faq" style="color: white; text-decoration: underline;">FAQ</a>
+      </nav>
+    </footer>
   </main>
 
   <script src="/js/analytics.js"></script>
