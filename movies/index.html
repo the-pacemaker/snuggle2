@@ -4,8 +4,8 @@
   <meta name="format-detection" content="telephone=no">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Room — Local Video · Snuggle</title>
-  <meta name="description" content="Watch local video files together in sync on Snuggle.">
+  <title>Room — Movies · Snuggle</title>
+  <meta name="description" content="Watch movies together in Snuggle — pick the same file on both devices or share from one device.">
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#3c280d">
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
@@ -14,10 +14,14 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../css/styles.css?v=2">
   <link rel="stylesheet" href="css/player.css?v=2">
+  <link rel="stylesheet" href="css/stream.css?v=1">
 </head>
 <body>
   <!-- Toast notification -->
   <div class="yt-toast" id="yt-toast" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Polite live region for assistive announcements -->
+  <div class="mv-sr-only" id="mv-live-region" aria-live="polite" aria-atomic="true"></div>
 
   <main class="yt-room mv-room" id="yt-room">
 
@@ -33,53 +37,150 @@
           <span class="yt-status-label" id="yt-status-label">Connecting</span>
         </div>
       </div>
-      <button
-        type="button"
-        class="yt-room-code-pill"
-        id="yt-room-code-pill"
-        aria-label="Invite"
-        title="Invite friend"
-      >
-        <svg class="yt-room-code-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
-        </svg>
-        <span class="yt-room-code-text" id="yt-room-code-text">Invite</span>
-        <span class="yt-room-code-copied" id="yt-code-copied" aria-live="polite">Copied!</span>
+
+      <div style="display:flex; align-items:center; gap:8px;">
+        <button type="button" class="mv-mode-pill" id="mv-switch-mode-btn" hidden>
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/>
+            <polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>
+          </svg>
+          <span>Switch mode</span>
+        </button>
+
+        <button
+          type="button"
+          class="yt-room-code-pill"
+          id="yt-room-code-pill"
+          aria-label="Invite"
+          title="Invite friend"
+        >
+          <svg class="yt-room-code-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
+          </svg>
+          <span class="yt-room-code-text" id="yt-room-code-text">Invite</span>
+          <span class="yt-room-code-copied" id="yt-code-copied" aria-live="polite">Copied!</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- ── Non-blocking Notices ── -->
+    <div class="mv-banner" id="mv-banner" hidden role="status">
+      <span id="mv-banner-text"></span>
+      <button type="button" class="mv-banner__close" id="mv-banner-close" aria-label="Dismiss notice">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
 
-    <!-- ── Local Video Player ── -->
-    <div class="localvid-player-wrap" id="localvid-player-wrap">
-      <div id="gesture-player"></div>
-    </div>
+    <!-- ── Duplicate Tab Guard ── -->
+    <section class="mv-stage" id="mv-duplicate-stage" hidden>
+      <div class="mv-stream-card-wrap">
+        <div class="mv-stream-card">
+          <div class="mv-inline-head">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"/><line x1="8" y1="20" x2="16" y2="20"/></svg>
+            <h2 class="mv-card-title">Already open in another tab</h2>
+          </div>
+          <p class="mv-card-support">Close the other movie tab for this room first, or continue watching there.</p>
+        </div>
+      </div>
+    </section>
 
-    <!-- ── Empty State Instructions ── -->
-    <div class="mv-empty-text" id="mv-empty-text">
-      <h2>Pick your movie</h2>
-      <p>Both of you choose the same video file. Nothing is uploaded, it plays straight from your device.</p>
-      <small>MP4, MKV, WebM, MOV &middot; or drop a file here</small>
-    </div>
+    <!-- ── Mode Chooser (Landing inside Movies) ── -->
+    <section class="mv-chooser" id="mv-mode-chooser">
+      <header class="mv-chooser__head">
+        <h1 class="mv-chooser__title" id="mv-chooser-title">Choose how to watch</h1>
+        <p class="mv-chooser__sub" id="mv-chooser-sub">Pick one option below, or join when your friend shares a movie.</p>
+      </header>
 
-    <!-- ── Now playing + friend file check ── -->
-    <div class="yt-now-playing mv-now" id="yt-now-playing" aria-live="polite">
-      <p class="yt-now-playing__label" id="yt-now-playing-label">
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
-          <polygon points="5 3 19 12 5 21 5 3"/>
-        </svg>
-        <span id="mv-now-text">Waiting for file selection...</span>
-      </p>
-      <p class="mv-chip" id="mv-friend-file" hidden></p>
-    </div>
+      <div class="mv-chooser__grid">
+        <button type="button" class="mv-choice" id="mv-pick-local">
+          <div class="mv-choice__top">
+            <span class="mv-choice__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="4" width="9" height="16" rx="2"/><rect x="13" y="4" width="9" height="16" rx="2"/>
+              </svg>
+            </span>
+            <span class="mv-choice__tag" id="mv-local-tag">Classic mode</span>
+          </div>
+          <h2 class="mv-choice__title" id="mv-local-title">Both have the movie</h2>
+          <p class="mv-choice__desc" id="mv-local-desc">Each of you picks the same video file from your own device.</p>
+          <span class="mv-choice__cta">Choose your own files</span>
+        </button>
 
-    <p class="mv-hint">Both of you pick the same video. Press <kbd>S</kbd> in the player for subtitles, <kbd>Space</kbd> to play, <kbd>F</kbd> for fullscreen.</p>
+        <button type="button" class="mv-choice mv-choice--primary" id="mv-pick-shared">
+          <div class="mv-choice__top">
+            <span class="mv-choice__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>
+                <path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+              </svg>
+            </span>
+            <span class="mv-choice__tag mv-choice__tag--accent" id="mv-shared-tag">New</span>
+          </div>
+          <h2 class="mv-choice__title" id="mv-shared-title">Share from one device</h2>
+          <p class="mv-choice__desc" id="mv-shared-desc">One of you picks a movie file and both watch it together.</p>
+          <p class="mv-choice__note" id="mv-shared-support-note" hidden></p>
+          <span class="mv-choice__cta">Watch from one device</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- ── Shared Stream Pre-Playback Stage ── -->
+    <section class="mv-stage" id="mv-stream-stage" hidden>
+      <div class="mv-stream-card-wrap" id="mv-stream-drop-zone">
+        <div class="mv-stream-backdrop" id="mv-stream-backdrop" aria-hidden="true"></div>
+        <div class="mv-stream-card" id="mv-stream-card"></div>
+      </div>
+      <input type="file" id="mv-stream-video-input" hidden accept="video/mp4,video/quicktime,video/webm,.mp4,.m4v,.mov,.webm">
+      <input type="file" id="mv-stream-sub-input" hidden accept=".srt,.vtt,.ass,.ssa,text/vtt,text/plain">
+    </section>
+
+    <!-- ── Shared Video Player (used by both modes) ── -->
+    <section id="mv-player-section" hidden>
+      <div class="localvid-player-wrap" id="localvid-player-wrap">
+        <div id="gesture-player"></div>
+      </div>
+
+      <!-- Local-mode Empty Instructions -->
+      <div class="mv-empty-text" id="mv-empty-text">
+        <h2>Pick your movie</h2>
+        <p>Both of you choose the same video file. It plays straight from your device.</p>
+        <small>MP4, MKV, WebM, MOV &middot; or drop a file here</small>
+      </div>
+
+      <!-- Local-mode Now Playing + Friend File Check -->
+      <div class="yt-now-playing mv-now" id="yt-now-playing" aria-live="polite">
+        <p class="yt-now-playing__label" id="yt-now-playing-label">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+            <polygon points="5 3 19 12 5 21 5 3"/>
+          </svg>
+          <span id="mv-now-text">Waiting for file selection...</span>
+        </p>
+        <p class="mv-chip" id="mv-friend-file" hidden></p>
+      </div>
+
+      <!-- Stream-mode Footer Controls -->
+      <div class="mv-stream-footer" id="mv-stream-footer" hidden>
+        <button type="button" class="mv-btn mv-btn--secondary" id="mv-stream-subs-btn">
+          <span>Subtitles &amp; timing</span>
+        </button>
+        <button type="button" class="mv-btn mv-btn--ghost" id="mv-stream-leave-btn">
+          <span>Leave movie</span>
+        </button>
+      </div>
+
+      <p class="mv-hint" id="mv-local-hint">Both of you pick the same video. Press <kbd>S</kbd> in the player for subtitles, <kbd>Space</kbd> to play, <kbd>F</kbd> for fullscreen.</p>
+    </section>
+
+    <!-- ── Optional Demo / Debug Surfaces (?demo=1, ?debug=1) ── -->
+    <div class="mv-demo-bar" id="mv-demo-bar" hidden></div>
+    <pre class="mv-debug-panel" id="mv-debug-panel" hidden></pre>
 
   </main>
 
-  <script src="../js/room-core.js"></script>
   <script src="../js/analytics.js"></script>
   <script src="../js/snuggle-invite.js"></script>
   <script src="js/mkv.js"></script>
-  <script src="js/player.js?v=2"></script>
-  <script src="js/room.js"></script>
+  <script src="js/player.js?v=3"></script>
+  <script type="module" src="js/room.js?v=3"></script>
 </body>
 </html>

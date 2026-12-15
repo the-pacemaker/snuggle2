@@ -257,6 +257,7 @@
       this._hls = null;
       this._alive = true;
       this._cleanups = [];
+      this._externalController = null;
 
       this._build();
       this._bind();
@@ -475,16 +476,18 @@
       this._on(v, 'pause', () => this._onPlayState());
       this._on(v, 'ended', () => { this._onPlayState(); this._showControls(); });
       this._on(v, 'timeupdate', () => { this._updateTime(); if (v.paused) this._updateSubtitle(); });
-      this._on(v, 'seeking', () => { $.root.classList.add('gp--busy'); });
+      this._on(v, 'seeking', () => { if (!this._externalController) $.root.classList.add('gp--busy'); });
       this._on(v, 'seeked', () => { $.root.classList.remove('gp--busy'); this._updateTime(); this._updateSubtitle(); });
-      this._on(v, 'waiting', () => $.root.classList.add('gp--busy'));
+      this._on(v, 'waiting', () => { if (!this._externalController) $.root.classList.add('gp--busy'); });
       this._on(v, 'playing', () => $.root.classList.remove('gp--busy'));
       this._on(v, 'canplay', () => $.root.classList.remove('gp--busy'));
       this._on(v, 'durationchange', () => this._updateTime());
-      this._on(v, 'progress', () => this._updateBuffered());
+      this._on(v, 'progress', () => { if (!this._externalController) this._updateBuffered(); });
       this._on(v, 'volumechange', () => { this._syncVolumeUI(); LS.set('volume', v.volume); });
       this._on(v, 'error', () => {
-        if (this.$.root.dataset.state === 'ready' && v.error) this._fail('Playback stopped: ' + (v.error.message || 'the file could not be decoded') + '.');
+        if (!this._externalController && this.$.root.dataset.state === 'ready' && v.error) {
+          this._fail('Playback stopped: ' + (v.error.message || 'the file could not be decoded') + '.');
+        }
       });
 
       // Seek bar
@@ -497,7 +500,11 @@
       });
       this._on($.seek, 'change', () => {
         scrubbing = false;
-        if (v.duration) v.currentTime = ($.seek.value / 1000) * v.duration;
+        if (v.duration) {
+          const target = ($.seek.value / 1000) * v.duration;
+          if (this._externalController) this._externalController.seek(target);
+          else v.currentTime = target;
+        }
       });
       this._scrubbing = () => scrubbing;
       this._on($.seekWrap, 'pointermove', (e) => {
@@ -787,12 +794,16 @@
         case 's': case 'S': this.sheetOpen ? this.closeSheet() : this.openSheet('subs'); break;
         case '[': this.nudgeOffset(-0.5); break;
         case ']': this.nudgeOffset(0.5); break;
-        case ',': if (v.paused) { v.currentTime = Math.max(0, v.currentTime - 1 / 24); } else handled = false; break;
-        case '.': if (v.paused) { v.currentTime = v.currentTime + 1 / 24; } else handled = false; break;
-        case 'Home': v.currentTime = 0; break;
-        case 'End': if (v.duration) v.currentTime = Math.max(0, v.duration - 1); break;
+        case ',': if (v.paused && !this._externalController) { v.currentTime = Math.max(0, v.currentTime - 1 / 24); } else handled = false; break;
+        case '.': if (v.paused && !this._externalController) { v.currentTime = v.currentTime + 1 / 24; } else handled = false; break;
+        case 'Home': if (this._externalController) this._externalController.seek(0); else v.currentTime = 0; break;
+        case 'End': if (v.duration) { const t = Math.max(0, v.duration - 1); if (this._externalController) this._externalController.seek(t); else v.currentTime = t; } break;
         default:
-          if (/^[0-9]$/.test(e.key) && v.duration) v.currentTime = v.duration * (+e.key / 10);
+          if (/^[0-9]$/.test(e.key) && v.duration) {
+            const t = v.duration * (+e.key / 10);
+            if (this._externalController) this._externalController.seek(t);
+            else v.currentTime = t;
+          }
           else handled = false;
       }
       if (handled) { e.preventDefault(); this._showControls(); }
@@ -801,9 +812,51 @@
     /* -------------------------------------------------------------
        Playback controls
     ------------------------------------------------------------- */
+    setExternalController(controller) {
+      this._externalController = controller || null;
+      this.$.root.classList.toggle('gp--external', !!controller);
+      this.$.root.classList.remove('gp--busy');
+    }
+
+    setExternalReady(title) {
+      this._swapLock = false;
+      if (title) this.setTitle(title);
+      this._setState('ready');
+      this._onPlayState();
+      this._updateTime();
+      this._updateSubtitle();
+      this._showControls();
+    }
+
+    setExternalBufferedSec(readyAheadSec) {
+      const v = this.$.video;
+      if (!v.duration) return;
+      const end = clamp((v.currentTime || 0) + Math.max(0, readyAheadSec || 0), 0, v.duration);
+      this.$.seek.style.setProperty('--b', `${(end / v.duration * 100).toFixed(2)}%`);
+    }
+
+    resetToEmpty() {
+      this._externalController = null;
+      this.$.root.classList.remove('gp--external', 'gp--busy');
+      this._resetMedia();
+      this.clearSubtitles();
+      this.setTitle('');
+      this._setState('empty');
+    }
+
     togglePlay() {
       const v = this.$.video;
       if (this.$.root.dataset.state !== 'ready') return;
+      if (this._externalController) {
+        if (v.paused || v.ended) {
+          this._externalController.play();
+          this._pulse('play');
+        } else {
+          this._externalController.pause();
+          this._pulse('pause');
+        }
+        return;
+      }
       if (v.paused || v.ended) {
         const p = v.play();
         if (p && p.catch) p.catch(() => { /* autoplay blocked: user can press play again */ });
@@ -819,7 +872,9 @@
     seekBy(sec) {
       const v = this.$.video;
       if (!v.duration) return;
-      v.currentTime = clamp(v.currentTime + sec, 0, v.duration);
+      const target = clamp(v.currentTime + sec, 0, v.duration);
+      if (this._externalController) this._externalController.seek(target);
+      else v.currentTime = target;
     }
 
     _seekBtn(side) {

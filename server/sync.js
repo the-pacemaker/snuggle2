@@ -144,6 +144,7 @@ function createRoom(ws, requestedCode) {
     pendingLeaves: new Map(),
     ytPlaylists: [],
     ytQueue: [],
+    mvOffer: null,
     lastActivity: Date.now(),
     // game snapshots: { connections: <msg>, wordle: <msg> }
     gameSnapshots: {}
@@ -246,6 +247,14 @@ function joinRoom(ws, code) {
     });
   }
 
+  // ── Shared Movie Stream Offer Snapshot ──
+  if (room.mvOffer && (!ws.sessionId || room.mvOffer.from !== ws.sessionId)) {
+    sendTo(ws, {
+      type: 'mv_offer_snapshot',
+      offer: room.mvOffer
+    });
+  }
+
   // Broadcast user_joined ONLY when a user who was not already in the room joins!
   if (!isUserAlreadyInRoom) {
     broadcastToRoom(code, {
@@ -301,6 +310,9 @@ function leaveRoom(ws, immediate = false) {
         room.pendingLeaves.delete(userSessionId);
         const reconnected = Array.from(room.users).some(u => u.sessionId === userSessionId);
         if (!reconnected) {
+          if (room.mvOffer && room.mvOffer.from === userSessionId) {
+            room.mvOffer = null;
+          }
           console.log(`User ${userSessionId} truly left room ${code} (grace period expired). Broadcasting user_left.`);
           broadcastToRoom(code, {
             type: 'user_left',
@@ -317,6 +329,9 @@ function leaveRoom(ws, immediate = false) {
     if (userSessionId && room.pendingLeaves && room.pendingLeaves.has(userSessionId)) {
       clearTimeout(room.pendingLeaves.get(userSessionId));
       room.pendingLeaves.delete(userSessionId);
+    }
+    if (userSessionId && room.mvOffer && room.mvOffer.from === userSessionId) {
+      room.mvOffer = null;
     }
     broadcastToRoom(code, {
       type: 'user_left',
@@ -428,6 +443,43 @@ function handleMessage(ws, msg) {
       break;
     case 'yt_update_snapshot':
       updateSnapshot(ws, msg.snapshot);
+      break;
+    case 'mv_offer':
+      if (ws.roomCode && rooms.has(ws.roomCode)) {
+        const room = rooms.get(ws.roomCode);
+        room.mvOffer = msg;
+        room.lastActivity = Date.now();
+        broadcastToRoom(room.code, msg, ws);
+      }
+      break;
+    case 'mv_offer_clear':
+    case 'mv_end':
+    case 'mv_leave':
+      if (ws.roomCode && rooms.has(ws.roomCode)) {
+        const room = rooms.get(ws.roomCode);
+        if (!room.mvOffer || !ws.sessionId || room.mvOffer.from === ws.sessionId || msg.type === 'mv_end') {
+          room.mvOffer = null;
+        }
+        room.lastActivity = Date.now();
+        broadcastToRoom(room.code, msg, ws);
+      }
+      break;
+    case 'mv_join':
+    case 'mv_decline':
+    case 'mv_signal':
+    case 'mv_heartbeat':
+    case 'mv_play':
+    case 'mv_pause':
+    case 'mv_hold':
+    case 'mv_release':
+    case 'mv_seek':
+    case 'mv_seek_ready':
+    case 'mv_clock_ping':
+    case 'mv_clock_pong':
+    case 'mv_unplayable':
+    case 'mv_sub_offset':
+    case 'mv_host_hidden':
+      relayToRoom(ws, msg);
       break;
     default:
       console.warn('Unknown message type:', msg.type);
