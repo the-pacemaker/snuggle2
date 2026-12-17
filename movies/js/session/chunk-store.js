@@ -183,6 +183,8 @@ export class ChunkStore {
     this.sessionDir = null;
     this.chunksDir = null;
     this.assemblies = new Map(); // chunk -> { buf, receivedFrames, frameCount, expectedCrc, receivedBytes }
+    this.hotChunks = new Map();  // chunk -> Uint8Array (bounded RAM fast-path)
+    this._pendingWrites = new Set();
     this.waiters = new Map();    // chunk -> Set<{ resolve, reject }>
     this.closed = false;
 
@@ -353,34 +355,62 @@ export class ChunkStore {
       return;
     }
 
-    try {
-      await this.writeChunk(chunk, asm.buf);
-    } catch (err) {
-      if (err && err.name === 'QuotaExceededError') {
-        if (this.onQuotaError) this.onQuotaError(err);
-      } else if (this.onChecksumError) {
-        this.onChecksumError(chunk, 'write_failed');
-      }
+    // Wake Service Worker & Prefetcher immediately from RAM; persist to OPFS in background
+    this._markChunkReady(chunk, asm.buf);
+    const writePromise = this._persistChunkToOpfs(chunk, asm.buf)
+      .catch((err) => {
+        if (this.closed) return;
+        if (err && err.name === 'QuotaExceededError') {
+          if (this.onQuotaError) this.onQuotaError(err);
+        } else if (this.onChecksumError) {
+          this.onChecksumError(chunk, 'write_failed');
+        }
+      })
+      .finally(() => {
+        this._pendingWrites.delete(writePromise);
+      });
+    this._pendingWrites.add(writePromise);
+  }
+
+  _cacheHotChunk(chunk, bytes) {
+    if (this.hotChunks.has(chunk)) this.hotChunks.delete(chunk);
+    this.hotChunks.set(chunk, bytes);
+    while (this.hotChunks.size > 32) {
+      const oldest = this.hotChunks.keys().next().value;
+      this.hotChunks.delete(oldest);
     }
   }
 
-  async writeChunk(chunk, bytes) {
-    if (this.closed || !this.chunksDir) return;
-    const fh = await this.chunksDir.getFileHandle(String(chunk), { create: true });
-    const w = await fh.createWritable();
-    await w.write(bytes);
-    await w.close();
-
+  _markChunkReady(chunk, bytes) {
+    if (this.closed) return;
+    this._cacheHotChunk(chunk, bytes);
     if (!this.presence[chunk]) {
       this.presence[chunk] = 1;
       this.presentCount += 1;
     }
     this._wakeWaiters(chunk);
-    if (this.onChunkStored) this.onChunkStored(chunk);
+    if (this.onChunkStored) this.onChunkStored(chunk, bytes);
+  }
+
+  async _persistChunkToOpfs(chunk, bytes) {
+    if (this.closed || !this.chunksDir) return;
+    const fh = await this.chunksDir.getFileHandle(String(chunk), { create: true });
+    const w = await fh.createWritable();
+    await w.write(bytes);
+    await w.close();
+  }
+
+  async writeChunk(chunk, bytes) {
+    if (this.closed || !this.chunksDir) return;
+    await this._persistChunkToOpfs(chunk, bytes);
+    this._markChunkReady(chunk, bytes);
   }
 
   async readChunk(chunk) {
-    if (!this.chunksDir || !this.has(chunk)) return null;
+    if (!this.has(chunk)) return null;
+    const cached = this.hotChunks.get(chunk);
+    if (cached) return cached;
+    if (!this.chunksDir) return null;
     try {
       const fh = await this.chunksDir.getFileHandle(String(chunk));
       const file = await fh.getFile();
@@ -426,6 +456,7 @@ export class ChunkStore {
     // Keep chunks 0 & 1 so container header / seek index stays intact
     let evicted = 0;
     for (let c = 2; c < evictBeforeChunk; c++) {
+      this.hotChunks.delete(c);
       if (this.presence[c]) {
         this.presence[c] = 0;
         this.presentCount = Math.max(0, this.presentCount - 1);
@@ -441,12 +472,18 @@ export class ChunkStore {
   async wipe() {
     this.closed = true;
     this.assemblies.clear();
+    this.hotChunks.clear();
     for (const [, set] of this.waiters) {
       for (const w of set) w.reject(new Error('Store wiped'));
     }
     this.waiters.clear();
     this.presence.fill(0);
     this.presentCount = 0;
+
+    if (this._pendingWrites.size > 0) {
+      await Promise.allSettled(Array.from(this._pendingWrites));
+      this._pendingWrites.clear();
+    }
 
     if (this.appDir && this.sessionId) {
       try {

@@ -21,6 +21,7 @@ export class Prefetcher {
     this.retries = new Map();  // chunk -> count
     this.stopped = false;
     this.started = false;
+    this.awaitingSeekCursor = false;
     this.evictTimer = null;
     this.maxProgress = 0;
   }
@@ -61,6 +62,12 @@ export class Prefetcher {
     this.pump();
   }
 
+  seekTo(targetByte) {
+    if (this.stopped) return;
+    this.awaitingSeekCursor = true;
+    this.reanchor(targetByte);
+  }
+
   onPlaybackCursor(byteOffset) {
     if (this.stopped || !Number.isFinite(byteOffset)) return;
     const clamped = Math.max(0, Math.min(this.store.sizeBytes - 1, byteOffset));
@@ -68,9 +75,10 @@ export class Prefetcher {
     const total = this.store.totalChunks;
 
     // Ignore trailing moov probe near the end of the file when playback hasn't jumped there intentionally
-    const isTailProbe = total > 4 && newChunk >= total - 2 && this.cursorChunk < 2;
+    const isTailProbe = !this.awaitingSeekCursor && total > 4 && newChunk >= total - 2 && this.cursorChunk < 2;
     if (!isTailProbe) {
-      if (Math.abs(newChunk - this.cursorChunk) > 3) {
+      if (this.awaitingSeekCursor || Math.abs(newChunk - this.cursorChunk) > 3) {
+        this.awaitingSeekCursor = false;
         this.reanchor(clamped);
       } else {
         this.cursorByte = clamped;
@@ -91,11 +99,20 @@ export class Prefetcher {
         this.inFlight.delete(c);
       }
     }
+    if (!this.store.has(this.cursorChunk)) {
+      this.requestChunk(this.cursorChunk, true);
+    }
     this.pump();
   }
 
   requestUrgent(chunk) {
     if (this.stopped || chunk < 0 || chunk >= this.store.totalChunks) return;
+    const total = this.store.totalChunks;
+    const isTailProbe = !this.awaitingSeekCursor && total > 4 && chunk >= total - 2 && this.cursorChunk < 2;
+    if (!isTailProbe && (this.awaitingSeekCursor || Math.abs(chunk - this.cursorChunk) > 4)) {
+      this.awaitingSeekCursor = false;
+      this.reanchor(chunk * this.store.chunkBytes);
+    }
     if (this.store.has(chunk)) return;
     this.requestChunk(chunk, true);
   }

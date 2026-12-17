@@ -118,13 +118,13 @@ export class FakeSession {
 }
 
 export const DEMO_STATES = [
+  { label: 'Idle', patch: { role: 'host', phase: PHASES.IDLE, error: undefined, countdown: null } },
   { label: 'Host · Offering', patch: { role: 'host', phase: PHASES.OFFERING, error: undefined, countdown: null } },
   { label: 'Viewer · Invitation', patch: { role: 'viewer', phase: PHASES.OFFERING, error: undefined, countdown: null } },
-  { label: 'Host · Preparing (62%)', patch: { role: 'host', phase: PHASES.PREPARING, prepareProgress: 0.62, error: undefined, countdown: null } },
-  { label: 'Viewer · Preparing (62%)', patch: { role: 'viewer', phase: PHASES.PREPARING, prepareProgress: 0.62, error: undefined, countdown: null } },
-  { label: 'Host · Ready', patch: { role: 'host', phase: PHASES.READY, prepareProgress: 1, countdown: null, error: undefined } },
-  { label: 'Viewer · Ready', patch: { role: 'viewer', phase: PHASES.READY, prepareProgress: 1, countdown: null, error: undefined } },
-  { label: 'Countdown (3)', patch: { role: 'host', phase: PHASES.READY, countdown: 3, error: undefined } },
+  { label: 'Host · Starting', patch: { role: 'host', phase: PHASES.PREPARING, prepareProgress: 0.62, error: undefined, countdown: null } },
+  { label: 'Viewer · Starting', patch: { role: 'viewer', phase: PHASES.PREPARING, prepareProgress: 0.62, error: undefined, countdown: null } },
+  { label: 'Playing', patch: { role: 'viewer', phase: PHASES.PLAYING, readyAheadSec: 45, error: undefined, countdown: null } },
+  { label: 'Paused', patch: { role: 'viewer', phase: PHASES.PAUSED, readyAheadSec: 45, error: undefined, countdown: null } },
   { label: 'Holding (Other)', patch: { role: 'host', phase: PHASES.HOLDING, holdCause: 'other', countdown: null, error: undefined } },
   { label: 'Holding (Me)', patch: { role: 'viewer', phase: PHASES.HOLDING, holdCause: 'me', countdown: null, error: undefined } },
   { label: 'Jumping', patch: { role: 'viewer', phase: PHASES.SEEKING, seekTargetSec: 4350, countdown: null, error: undefined } },

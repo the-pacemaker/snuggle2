@@ -148,6 +148,9 @@ app.get('/api/coop-token', (req, res) => {
 // Mount SEO, sitemap, robots, llms.txt, and informational discovery routes
 app.use(createSeoRouter());
 
+// Suppress default /favicon.ico 404s when no tab icon is configured
+app.get('/favicon.ico', (_req, res) => res.status(204).end());
+
 // Serve the frontend static files from the root of snuggle
 app.use(express.static(path.join(__dirname, '..')));
 

@@ -172,45 +172,39 @@ async function run() {
       return Boolean(btn);
     }, { timeout: 10000 });
 
+    // Verify zero data-usage warnings on Host preview
+    const hostCardText = await hostFrame.$eval('#mv-stream-card', (el) => el.innerText);
+    assert.equal(/mobile data|wi-fi|gentler on your plan/i.test(hostCardText), false, 'Should have no data usage warnings');
+
     // Click Share movie
     await hostFrame.evaluate(() => {
       const btn = Array.from(document.querySelectorAll('#mv-stream-card button')).find((b) => b.textContent.includes('Share movie'));
       btn.click();
     });
 
-    // Viewer automatically sees the Invitation Card with Join button!
+    // Viewer automatically sees the Invitation Card with Join button (and zero data-usage warning)!
     await viewerFrame.waitForFunction(() => {
       const btn = Array.from(document.querySelectorAll('#mv-stream-card button')).find((b) => b.textContent.trim() === 'Join');
       return Boolean(btn);
     }, { timeout: 10000 });
+    const viewerCardText = await viewerFrame.$eval('#mv-stream-card', (el) => el.innerText);
+    assert.equal(/mobile data|wi-fi|gentler on your plan/i.test(viewerCardText), false, 'Viewer invite should have no data usage warnings');
 
-    // Viewer taps Join -> WebRTC DataChannel + OPFS + ServiceWorker + SyncGate prepare -> Ready!
+    // Viewer taps Join -> WebRTC DataChannel + OPFS + ServiceWorker + SyncGate prepare -> automatically starts playing!
     await viewerFrame.evaluate(() => {
       const btn = Array.from(document.querySelectorAll('#mv-stream-card button')).find((b) => b.textContent.trim() === 'Join');
       btn.click();
     });
 
-    // Wait for Host to reach Ready ("Play for both")
-    await hostFrame.waitForFunction(() => {
-      const btn = Array.from(document.querySelectorAll('#mv-stream-card button')).find((b) => b.textContent.includes('Play for both'));
-      return Boolean(btn);
-    }, { timeout: 20000 });
-
-    // Host clicks Play for both -> 3,2,1 countdown -> both start playing!
-    await hostFrame.evaluate(() => {
-      const btn = Array.from(document.querySelectorAll('#mv-stream-card button')).find((b) => b.textContent.includes('Play for both'));
-      btn.click();
-    });
-
     await hostFrame.waitForFunction(() => {
       const v = document.querySelector('#gesture-player video');
       return v && !v.paused && document.querySelector('#mv-player-section:not([hidden])');
-    }, { timeout: 10000 });
+    }, { timeout: 20000 });
 
     await viewerFrame.waitForFunction(() => {
       const v = document.querySelector('#gesture-player video');
       return v && !v.paused && document.querySelector('#mv-player-section:not([hidden])');
-    }, { timeout: 10000 });
+    }, { timeout: 20000 });
 
     // Verify viewer video actually has valid dimensions & Service Worker active!
     const viewerPlayback = await viewerFrame.evaluate(async () => {

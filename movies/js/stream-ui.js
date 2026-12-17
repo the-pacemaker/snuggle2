@@ -9,20 +9,15 @@ import {
   CONFIG,
   PHASES,
   ERRORS,
-  MODE_COPY,
   WAITING_COPY,
   BANNERS,
   PRESENCE_LABELS,
-  getDataNote,
   getErrorCopy,
   getPhaseCopy,
   formatRuntime,
   checkStreamSupport,
   DEMO_STATES,
 } from './session/index.js';
-
-const RING_R = 34;
-const RING_CIRC = 2 * Math.PI * RING_R;
 
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -78,7 +73,6 @@ export class StreamUI {
     this.$ = {
       streamStage: document.getElementById('mv-stream-stage'),
       dropZone: document.getElementById('mv-stream-drop-zone'),
-      backdrop: document.getElementById('mv-stream-backdrop'),
       card: document.getElementById('mv-stream-card'),
       videoInput: document.getElementById('mv-stream-video-input'),
       subInput: document.getElementById('mv-stream-sub-input'),
@@ -104,6 +98,7 @@ export class StreamUI {
     this.holdDelayTimer = null;
     this.holdOverlayVisible = false;
     this.tapToPlayNotice = false;
+    this.tapToUnmuteNotice = false;
     this.debugTimer = null;
     this.lastAnnouncement = '';
 
@@ -124,14 +119,32 @@ export class StreamUI {
     this.presenceGroup.append(this.chipMe.el, this.chipOther.el);
 
     this.reconnectPill = el('div', { className: 'mv-reconnect-pill', hidden: true });
+    this.unmutePill = el('button', {
+      type: 'button',
+      className: 'mv-unmute-pill',
+      hidden: true,
+      textContent: 'Tap to unmute',
+      onClick: () => {
+        if (this.session && this.session.video) {
+          this.session.video.muted = false;
+        }
+        this.tapToUnmuteNotice = false;
+        if (this.unmutePill) this.unmutePill.hidden = true;
+      },
+    });
     this.hudTop.append(this.presenceGroup);
-    this.hudLayer.append(this.hudTop, this.reconnectPill);
+    this.hudLayer.append(this.hudTop, this.reconnectPill, this.unmutePill);
 
-    this.centerOverlay = el('div', { className: 'mv-center-overlay', role: 'status', 'aria-live': 'polite' });
-    this.centerBox = el('div', { className: 'mv-center-box' });
+    this.centerOverlay = el('div', { className: 'mv-spinner-overlay', role: 'status', 'aria-live': 'polite' });
+    this.centerBox = el('div', { className: 'mv-spinner-stack' });
     this.centerOverlay.append(this.centerBox);
 
     gpRoot.append(this.hudLayer, this.centerOverlay);
+  }
+
+  _makeSpinner(size = 'md', label = 'Loading') {
+    const cls = size === 'lg' ? 'mv-spinner mv-spinner--lg' : 'mv-spinner';
+    return el('span', { className: cls, role: 'img', 'aria-label': label });
   }
 
   _makePresenceChip() {
@@ -198,6 +211,9 @@ export class StreamUI {
       $.leaveBtn.addEventListener('click', async () => {
         this.preview = null;
         this.waitingOnly = false;
+        if (this.player && this.player.$ && this.player.$.video) {
+          this.player.$.video.poster = '';
+        }
         await this.session.leave(true);
         if (this.onSwitchToChooser) this.onSwitchToChooser();
       });
@@ -262,24 +278,25 @@ export class StreamUI {
     this.holdDelayTimer = null;
     this.holdOverlayVisible = false;
     this.tapToPlayNotice = false;
+    this.tapToUnmuteNotice = false;
     this.preview = null;
     this.waitingOnly = false;
 
     if (this.$.streamStage) this.$.streamStage.hidden = true;
     if (this.$.streamFooter) this.$.streamFooter.hidden = true;
     if (this.hudLayer) this.hudLayer.hidden = true;
+    if (this.unmutePill) this.unmutePill.hidden = true;
     if (this.centerOverlay) this.centerOverlay.classList.remove('is-visible');
     if (this.player) this.player.setExternalController(null);
   }
 
   showBanner(kind) {
-    if (!this.$.banner || !this.$.bannerText) return;
-    if (kind === 'slow_connection') {
-      this.$.bannerText.textContent = BANNERS.slowConnection;
-      this.$.banner.hidden = false;
-    } else if (kind === 'host_tab_hidden') {
+    if (kind === 'host_tab_hidden' && this.$.banner && this.$.bannerText && BANNERS.hostTabHidden) {
       this.$.bannerText.textContent = BANNERS.hostTabHidden;
       this.$.banner.hidden = false;
+    } else if (kind === 'tap_to_unmute') {
+      this.tapToUnmuteNotice = true;
+      if (this.active && this.lastView) this._renderPlaybackOverlays(this.lastView);
     } else if (kind === 'tap_to_play') {
       this.tapToPlayNotice = true;
       if (this.active && this.lastView) this._renderPlaybackOverlays(this.lastView);
@@ -314,11 +331,12 @@ export class StreamUI {
   _renderLoadingPreview(fileName) {
     this.$.playerSection.hidden = true;
     this.$.streamStage.hidden = false;
-    this.$.backdrop.style.backgroundImage = '';
+    if (this.$.dropZone) this.$.dropZone.style.setProperty('--mv-backdrop-img', 'none');
     this.$.card.textContent = '';
     this.$.card.append(
-      el('h2', { className: 'mv-card-title', textContent: 'Checking your video' }),
-      el('p', { className: 'mv-card-support', textContent: fileName || 'Opening file...' })
+      this._makeSpinner('md', 'Opening video'),
+      el('h2', { className: 'mv-card-title', textContent: 'Opening video' }),
+      el('p', { className: 'mv-card-support', textContent: fileName || 'Reading file...' })
     );
   }
 
@@ -330,6 +348,8 @@ export class StreamUI {
 
   _isPlaybackPhase(phase) {
     return (
+      phase === PHASES.PREPARING ||
+      phase === PHASES.READY ||
       phase === PHASES.PLAYING ||
       phase === PHASES.PAUSED ||
       phase === PHASES.HOLDING ||
@@ -350,7 +370,7 @@ export class StreamUI {
       this.$.localHint.hidden = true;
       this.$.streamFooter.hidden = false;
 
-      if (this.isDemo && view.movie && view.movie.posterUrl && this.player && this.player.$ && this.player.$.video) {
+      if (view.movie && view.movie.posterUrl && this.player && this.player.$ && this.player.$.video) {
         this.player.$.video.poster = view.movie.posterUrl;
       }
       if (this.player.$.root.dataset.state !== 'ready') {
@@ -363,14 +383,16 @@ export class StreamUI {
       return;
     }
 
-    // Pre-playback or post-playback cards (plus Demo mode showcase)
+    // Pre-playback or post-playback cards
     this.$.playerSection.hidden = true;
     this.$.streamStage.hidden = false;
     if (this.hudLayer) this.hudLayer.hidden = true;
     if (this.centerOverlay) this.centerOverlay.classList.remove('is-visible');
 
     const poster = (this.preview && this.preview.prep.movie.posterUrl) || (view.movie && view.movie.posterUrl) || '';
-    this.$.backdrop.style.backgroundImage = poster ? `url("${poster}")` : '';
+    if (this.$.dropZone) {
+      this.$.dropZone.style.setProperty('--mv-backdrop-img', poster ? `url("${poster}")` : 'none');
+    }
     this.$.card.textContent = '';
 
     if (view.phase === PHASES.IDLE && this.preview) {
@@ -391,14 +413,11 @@ export class StreamUI {
 
     if (view.phase === PHASES.OFFERING) {
       this._renderOfferingCard(view, copy);
-    } else if (view.phase === PHASES.PREPARING || view.phase === PHASES.READY) {
-      this._renderPreparingOrReadyCard(view, copy);
     } else if (view.phase === PHASES.ENDED) {
       this._renderEndedCard(view, copy);
     } else if (view.phase === PHASES.FAILED) {
       this._renderFailedCard(view, copy);
     } else {
-      // Demo mode playback-state preview card
       this._renderDemoPhaseCard(view, copy);
     }
   }
@@ -444,21 +463,15 @@ export class StreamUI {
     this.$.card.append(
       el('div', { className: 'mv-inline-head' }, [
         svgIcon('<rect x="2" y="4" width="20" height="16" rx="3"/><polygon points="10 9 16 12 10 15 10 9"/>', 24),
-        el('h2', { className: 'mv-card-title', textContent: 'Pick a video from your device' }),
+        el('h2', { className: 'mv-card-title', textContent: 'Pick a video' }),
       ]),
-      el('p', { className: 'mv-card-support', textContent: 'MP4 works best across phones and browsers. If your friend picks first, their invite appears right here.' }),
+      el('p', { className: 'mv-card-support', textContent: 'MP4 works best. Drop a file here or browse — if your friend shares first, it appears automatically.' }),
       el('div', { className: 'mv-actions' }, [
         el('button', {
           type: 'button',
           className: 'mv-btn mv-btn--primary',
           textContent: 'Choose video file',
           onClick: () => this.$.videoInput && this.$.videoInput.click(),
-        }),
-        el('button', {
-          type: 'button',
-          className: 'mv-btn mv-btn--secondary',
-          textContent: 'Wait for your friend',
-          onClick: () => { this.waitingOnly = true; this._render(this.session.view.get()); },
         }),
       ])
     );
@@ -502,7 +515,6 @@ export class StreamUI {
       this._makePosterBox(movie),
       el('h2', { className: 'mv-card-title', textContent: movie.title }),
       this._makeMetaRow(movie),
-      el('p', { className: 'mv-data-note', textContent: getDataNote('host', movie) }),
       el('button', {
         type: 'button',
         className: 'mv-btn mv-btn--ghost',
@@ -536,15 +548,18 @@ export class StreamUI {
   _renderOfferingCard(view, copy) {
     const movie = view.movie;
     if (view.role === 'host') {
+      const waitingScrim = el('div', { className: 'mv-poster-scrim' }, [
+        this._makeSpinner('md', 'Waiting for friend'),
+      ]);
       this.$.card.append(
-        this._makePosterBox(movie),
+        this._makePosterBox(movie, waitingScrim),
         el('h2', { className: 'mv-card-title', textContent: copy.headline }),
         el('p', { className: 'mv-card-support', textContent: copy.support }),
         this._makeMetaRow(movie),
         el('div', { className: 'mv-actions' }, [
           el('button', {
             type: 'button',
-            className: 'mv-btn mv-btn--secondary',
+            className: 'mv-btn mv-btn--ghost',
             textContent: 'Cancel',
             onClick: () => this.session.leave(true),
           }),
@@ -553,12 +568,11 @@ export class StreamUI {
       return;
     }
 
-    // Viewer invitation card
+    // Viewer invitation card (clean, zero data-usage warnings)
     this.$.card.append(
       this._makePosterBox(movie),
       el('h2', { className: 'mv-card-title', textContent: copy.headline }),
       this._makeMetaRow(movie),
-      el('p', { className: 'mv-data-note', textContent: copy.support }),
       el('div', { className: 'mv-actions' }, [
         el('button', {
           type: 'button',
@@ -576,60 +590,6 @@ export class StreamUI {
           },
         }),
       ])
-    );
-  }
-
-  _renderPreparingOrReadyCard(view, copy) {
-    const movie = view.movie;
-    let overlayContent;
-
-    if (view.countdown != null && view.countdown > 0) {
-      overlayContent = el('div', { className: 'mv-poster-scrim' }, [
-        el('div', { className: 'mv-countdown-num', textContent: String(view.countdown) }),
-      ]);
-    } else if (view.phase === PHASES.READY) {
-      overlayContent = el('div', { className: 'mv-poster-scrim' }, [
-        el('div', { className: 'mv-ready-pulse', 'aria-hidden': 'true' }, [
-          svgIcon('<polygon points="7 4 20 12 7 20 7 4"/>', 24),
-        ]),
-      ]);
-    } else {
-      const pct = Math.max(0, Math.min(100, Math.round((view.prepareProgress || 0) * 100)));
-      const offset = RING_CIRC * (1 - pct / 100);
-      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      svg.setAttribute('class', 'mv-ring');
-      svg.setAttribute('viewBox', '0 0 82 82');
-      svg.setAttribute('aria-hidden', 'true');
-      svg.innerHTML = `<circle class="mv-ring__track" cx="41" cy="41" r="${RING_R}"/><circle class="mv-ring__fill" cx="41" cy="41" r="${RING_R}" stroke-dasharray="${RING_CIRC.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}"/>`;
-
-      const ringWrap = el('div', { className: 'mv-ring-wrap' }, [
-        svg,
-        el('span', { className: 'mv-ring-pct', textContent: `${pct}%` }),
-      ]);
-      overlayContent = el('div', { className: 'mv-poster-scrim' }, [ringWrap]);
-    }
-
-    const actions = [];
-    if (view.phase === PHASES.READY && view.role === 'host' && !(view.countdown > 0)) {
-      actions.push(el('button', {
-        type: 'button',
-        className: 'mv-btn mv-btn--primary',
-        textContent: copy.primaryLabel || 'Play for both',
-        onClick: () => this.session.play(),
-      }));
-    }
-    actions.push(el('button', {
-      type: 'button',
-      className: 'mv-btn mv-btn--ghost',
-      textContent: 'Cancel',
-      onClick: () => this.session.leave(true),
-    }));
-
-    this.$.card.append(
-      this._makePosterBox(movie, overlayContent),
-      el('h2', { className: 'mv-card-title', textContent: copy.headline }),
-      el('p', { className: 'mv-card-support', textContent: copy.support }),
-      el('div', { className: 'mv-actions' }, actions)
     );
   }
 
@@ -747,7 +707,7 @@ export class StreamUI {
           ? PRESENCE_LABELS.otherReady
           : PRESENCE_LABELS.otherAway;
 
-    // Reconnecting quiet chip while watching buffered content
+    // Reconnecting quiet chip while watching
     if (view.connection === 'reconnecting' && view.phase !== PHASES.RECONNECTING) {
       const copy = getPhaseCopy({ ...view, phase: PHASES.RECONNECTING });
       this.reconnectPill.textContent = copy.headline;
@@ -756,9 +716,10 @@ export class StreamUI {
       this.reconnectPill.hidden = true;
     }
 
-    // Center overlay logic:
-    // - Holding waits 400 ms unless countdown has begun
-    // - Seeking / Reconnecting / Tap-to-play show immediately
+    if (this.unmutePill) {
+      this.unmutePill.hidden = !this.tapToUnmuteNotice;
+    }
+
     const copy = getPhaseCopy(view, {
       countdown: view.countdown,
       seekTargetSec: view.seekTargetSec,
@@ -767,34 +728,23 @@ export class StreamUI {
     if (this.tapToPlayNotice) {
       this.centerBox.textContent = '';
       this.centerBox.append(
-        el('p', { className: 'mv-center-box__title', textContent: 'Your movie started' }),
-        el('p', { className: 'mv-center-box__sub', textContent: 'Tap once so your device allows playback.' }),
         el('button', {
           type: 'button',
-          className: 'mv-btn mv-btn--primary',
-          textContent: 'Tap to start',
+          className: 'mv-tap-play-btn',
+          'aria-label': 'Play movie',
           onClick: () => {
             this.tapToPlayNotice = false;
             const p = this.session.video.play();
             if (p && p.catch) p.catch(() => {});
             this._renderPlaybackOverlays(view);
           },
-        })
+        }, [svgIcon('<polygon points="7 4 20 12 7 20 7 4"/>', 28)])
       );
       this.centerOverlay.classList.add('is-visible');
       return;
     }
 
     if (view.phase === PHASES.HOLDING) {
-      if (view.countdown != null && view.countdown > 0) {
-        clearTimeout(this.holdDelayTimer);
-        this.holdDelayTimer = null;
-        this.holdOverlayVisible = true;
-        this._paintCenterMessage(copy.headline, copy.support, view.countdown);
-        this.centerOverlay.classList.add('is-visible');
-        return;
-      }
-
       if (!this.holdOverlayVisible && !this.holdDelayTimer) {
         this.holdDelayTimer = setTimeout(() => {
           this.holdDelayTimer = null;
@@ -804,13 +754,13 @@ export class StreamUI {
               countdown: this.lastView.countdown,
               seekTargetSec: this.lastView.seekTargetSec,
             });
-            this._paintCenterMessage(latestCopy.headline, latestCopy.support, this.lastView.countdown);
+            this._paintSpinnerOverlay(this.lastView.holdCause === 'other' ? latestCopy.headline : '');
             this.centerOverlay.classList.add('is-visible');
-            this._announce(latestCopy.headline);
+            if (latestCopy.headline) this._announce(latestCopy.headline);
           }
         }, CONFIG.HOLD_OVERLAY_DELAY_MS);
       } else if (this.holdOverlayVisible) {
-        this._paintCenterMessage(copy.headline, copy.support, null);
+        this._paintSpinnerOverlay(view.holdCause === 'other' ? copy.headline : '');
         this.centerOverlay.classList.add('is-visible');
       }
       return;
@@ -820,28 +770,26 @@ export class StreamUI {
     this.holdDelayTimer = null;
     this.holdOverlayVisible = false;
 
-    if (view.phase === PHASES.SEEKING || view.phase === PHASES.RECONNECTING) {
-      this._paintCenterMessage(copy.headline, copy.support, view.countdown);
+    if (
+      view.phase === PHASES.PREPARING ||
+      view.phase === PHASES.READY ||
+      view.phase === PHASES.SEEKING ||
+      view.phase === PHASES.RECONNECTING
+    ) {
+      const subtleLabel = view.phase === PHASES.RECONNECTING ? copy.headline : '';
+      this._paintSpinnerOverlay(subtleLabel);
       this.centerOverlay.classList.add('is-visible');
-      this._announce(copy.headline);
+      if (copy.headline) this._announce(copy.headline);
     } else {
       this.centerOverlay.classList.remove('is-visible');
     }
   }
 
-  _paintCenterMessage(title, sub, countdown) {
+  _paintSpinnerOverlay(subtleLabel) {
     this.centerBox.textContent = '';
-    if (countdown != null && countdown > 0) {
-      this.centerBox.append(
-        el('div', { className: 'mv-center-box__count', textContent: String(countdown) }),
-        el('p', { className: 'mv-center-box__title', textContent: title }),
-        sub ? el('p', { className: 'mv-center-box__sub', textContent: sub }) : null
-      );
-    } else {
-      this.centerBox.append(
-        el('p', { className: 'mv-center-box__title', textContent: title }),
-        sub ? el('p', { className: 'mv-center-box__sub', textContent: sub }) : null
-      );
+    this.centerBox.append(this._makeSpinner('lg', subtleLabel || 'Loading'));
+    if (subtleLabel) {
+      this.centerBox.append(el('span', { className: 'mv-spinner-label', textContent: subtleLabel }));
     }
   }
 

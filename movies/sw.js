@@ -6,11 +6,13 @@
    ============================================= */
 
 const OPFS_ROOT_DIR = 'snuggle-stream';
-const MAX_RANGE_BYTES = 4 * 1024 * 1024; // 4 MiB cap per 206 response
+const MAX_RANGE_BYTES = 2 * 1024 * 1024; // 2 MiB cap per 206 response
+const MAX_MEM_CHUNKS = 32; // ~8 MiB hot chunk RAM cache for zero-disk-wait playback & seeks
 const CHUNK_WAIT_TIMEOUT_MS = 25000;
 
 const sessionMetaCache = new Map();
 const chunkWaiters = new Map(); // `${sessionId}:${chunk}` -> Set<{ resolve, reject, timer }>
+const chunkMemCache = new Map(); // `${sessionId}:${chunk}` -> Uint8Array
 
 self.addEventListener('install', (event) => {
   event.waitUntil(self.skipWaiting());
@@ -33,6 +35,9 @@ self.addEventListener('message', (event) => {
   }
 
   if (msg.t === 'sw_have' && msg.sessionId != null && msg.chunk != null) {
+    if (msg.data) {
+      cacheChunkBytes(msg.sessionId, msg.chunk, msg.data);
+    }
     wakeChunkWaiters(msg.sessionId, msg.chunk);
     return;
   }
@@ -40,6 +45,9 @@ self.addEventListener('message', (event) => {
   if (msg.t === 'sw_clear_session' && msg.sessionId) {
     sessionMetaCache.delete(msg.sessionId);
     const prefix = `${msg.sessionId}:`;
+    for (const key of chunkMemCache.keys()) {
+      if (key.startsWith(prefix)) chunkMemCache.delete(key);
+    }
     for (const [key, set] of chunkWaiters.entries()) {
       if (key.startsWith(prefix)) {
         for (const w of set) {
@@ -101,6 +109,17 @@ async function getSessionMeta(sessionId) {
   return null;
 }
 
+function cacheChunkBytes(sessionId, chunkIndex, raw) {
+  const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
+  const key = `${sessionId}:${chunkIndex}`;
+  if (chunkMemCache.has(key)) chunkMemCache.delete(key);
+  chunkMemCache.set(key, bytes);
+  while (chunkMemCache.size > MAX_MEM_CHUNKS) {
+    const oldest = chunkMemCache.keys().next().value;
+    chunkMemCache.delete(oldest);
+  }
+}
+
 async function readChunkFromOpfs(sessionId, chunkIndex) {
   try {
     const dir = await getSessionDir(sessionId);
@@ -110,6 +129,25 @@ async function readChunkFromOpfs(sessionId, chunkIndex) {
   } catch (_) {
     return null;
   }
+}
+
+async function readChunkSource(sessionId, chunkIndex) {
+  const key = `${sessionId}:${chunkIndex}`;
+  const mem = chunkMemCache.get(key);
+  if (mem) {
+    return {
+      size: mem.byteLength,
+      slice(s, e) {
+        const sub = mem.subarray(s, e);
+        return {
+          async arrayBuffer() {
+            return sub.buffer.slice(sub.byteOffset, sub.byteOffset + sub.byteLength);
+          },
+        };
+      },
+    };
+  }
+  return readChunkFromOpfs(sessionId, chunkIndex);
 }
 
 async function notifyClients(payload) {
@@ -142,7 +180,7 @@ function waitForChunk(sessionId, chunkIndex) {
     };
     // Safety poll in case a postMessage happened during SW restart
     const poll = setInterval(async () => {
-      const f = await readChunkFromOpfs(sessionId, chunkIndex);
+      const f = await readChunkSource(sessionId, chunkIndex);
       if (f) {
         set.delete(entry);
         if (set.size === 0) chunkWaiters.delete(key);
@@ -150,7 +188,7 @@ function waitForChunk(sessionId, chunkIndex) {
         clearInterval(poll);
         resolve();
       }
-    }, 350);
+    }, 250);
 
     entry.timer = setTimeout(() => {
       set.delete(entry);
@@ -164,12 +202,12 @@ function waitForChunk(sessionId, chunkIndex) {
 }
 
 async function ensureChunkFile(sessionId, chunkIndex) {
-  let file = await readChunkFromOpfs(sessionId, chunkIndex);
+  let file = await readChunkSource(sessionId, chunkIndex);
   if (file) return file;
 
   await notifyClients({ t: 'sw_need', sessionId, chunk: chunkIndex, urgent: true });
   await waitForChunk(sessionId, chunkIndex);
-  file = await readChunkFromOpfs(sessionId, chunkIndex);
+  file = await readChunkSource(sessionId, chunkIndex);
   if (!file) throw new Error(`Chunk ${chunkIndex} missing after notification`);
   return file;
 }
@@ -279,7 +317,7 @@ async function handleStreamRequest(request, sessionId, method) {
     for (let c = firstChunk + 1; c <= maxChunk; c++) {
       const f = mustGatherAll
         ? await ensureChunkFile(sessionId, c)
-        : await readChunkFromOpfs(sessionId, c);
+        : await readChunkSource(sessionId, c);
       if (!f) break;
       const chunkEndByte = Math.min(requestedEnd, (c + 1) * chunkBytes - 1);
       const len = chunkEndByte - (c * chunkBytes) + 1;

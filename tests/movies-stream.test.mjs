@@ -130,7 +130,7 @@ test('CRC32 and binary frame pack/unpack round-trip', () => {
 });
 
 test('HostFileServer -> ChunkStore transfers multi-chunk file with urgent priority, SHA-256 match, and clean wipe', async () => {
-  const totalBytes = 2 * 1024 * 1024 + 12345;
+  const totalBytes = 2 * CONFIG.CHUNK_BYTES + 12345;
   const sourceBytes = crypto.randomBytes(totalBytes);
   const expectedSha = crypto.createHash('sha256').update(sourceBytes).digest('hex');
 
@@ -204,6 +204,76 @@ test('HostFileServer -> ChunkStore transfers multi-chunk file with urgent priori
   await store.wipe();
   const afterWipe = await storage.estimate();
   assert.equal(afterWipe.usage, 0);
+});
+
+test('HostFileServer aborts active non-urgent chunk on cancel, and Prefetcher.seekTo re-anchors on close cursor', async () => {
+  const totalBytes = 6 * CONFIG.CHUNK_BYTES;
+  const sourceBytes = crypto.randomBytes(totalBytes);
+  const mockFile = {
+    size: totalBytes,
+    slice(start, end) {
+      const sub = sourceBytes.subarray(start, end);
+      return {
+        async arrayBuffer() {
+          return sub.buffer.slice(sub.byteOffset, sub.byteOffset + sub.byteLength);
+        },
+      };
+    },
+  };
+
+  let frameCountSent = 0;
+  let releaseBackpressure = null;
+  const fakeTransport = {
+    isOpen: () => true,
+    waitForBackpressure() {
+      frameCountSent += 1;
+      if (frameCountSent === 2) {
+        return new Promise((res) => { releaseBackpressure = res; });
+      }
+      return Promise.resolve(true);
+    },
+    sendFrame() { return true; },
+  };
+
+  const server = new HostFileServer({
+    file: mockFile,
+    transferId: 88,
+    transport: fakeTransport,
+  });
+
+  server.handleMessage({ t: 'get', id: 88, chunk: 0, urgent: false });
+  server.handleMessage({ t: 'get', id: 88, chunk: 1, urgent: false });
+  await new Promise((r) => setTimeout(r, 15));
+  server.handleMessage({ t: 'cancel', id: 88 });
+  if (releaseBackpressure) releaseBackpressure(true);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(server.servedChunks, 0, 'Cancelled non-urgent chunk should abort before completing');
+
+  const storage = createMemoryStorageAdapter(32 * 1024 * 1024);
+  const store = new ChunkStore({
+    sessionId: 'seek_test',
+    transferId: 89,
+    sizeBytes: totalBytes,
+    durationSec: 60,
+    storage,
+  });
+  await store.init();
+  const ctlSent = [];
+  const pf = new Prefetcher({
+    transferId: 89,
+    chunkStore: store,
+    transport: { isOpen: () => true, sendCtl: (m) => { ctlSent.push(m); return true; } },
+  });
+  pf.start();
+  ctlSent.length = 0;
+  pf.seekTo(3 * CONFIG.CHUNK_BYTES);
+  assert.equal(ctlSent[0].t, 'cancel');
+  ctlSent.length = 0;
+  // Even within 1 chunk of estimated position, seekTo triggers one exact reanchor on sw_cursor
+  pf.onPlaybackCursor(4 * CONFIG.CHUNK_BYTES);
+  assert.equal(ctlSent[0].t, 'cancel');
+  pf.stop();
+  await store.wipe();
 });
 
 test('ChunkStore detects checksum mismatch, enforces quota, and cleans up >24h orphans', async () => {
@@ -372,6 +442,12 @@ test('SyncGate coordinates preparing->ready, 300ms stall debounce, hold/release,
   gate.requestSeek(180, false);
   assert.equal(gate.phase, PHASES.SEEKING);
   assert.ok(sent.some((m) => m.type === 'mv_seek' && m.buffering === true));
+
+  // Verify mv_seek_ready immediately releases host from SEEKING silently (no countdown)
+  sent.length = 0;
+  gate.updateLocalState({ readyAheadSec: 10, videoReady: true });
+  gate.handleMessage({ type: 'mv_seek_ready', readyAheadSec: 10 });
+  assert.ok(sent.some((m) => m.type === 'mv_release' && m.silent === true));
 
   gate.stop();
 });

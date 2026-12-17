@@ -22,6 +22,8 @@ export class HostFileServer {
     this.prefetchQueue = [];
     this.pumping = false;
     this.stopped = false;
+    this.activeChunk = -1;
+    this.activeUrgent = false;
     this.activeAbort = false;
     this.servedChunks = 0;
   }
@@ -38,13 +40,26 @@ export class HostFileServer {
       if (msg.chunk != null) {
         const target = Number(msg.chunk);
         this.prefetchQueue = this.prefetchQueue.filter((c) => c !== target);
+        if (this.activeChunk === target && !this.activeUrgent) {
+          this.activeAbort = true;
+        }
       } else {
         this.prefetchQueue.length = 0;
+        if (this.activeChunk >= 0 && !this.activeUrgent) {
+          this.activeAbort = true;
+        }
       }
     }
   }
 
   enqueue(chunk, urgent) {
+    if (this.activeChunk === chunk) {
+      if (urgent) {
+        this.activeUrgent = true;
+        this.activeAbort = false;
+      }
+      return;
+    }
     if (urgent) {
       // Remove from prefetch queue if already queued there, promote to urgent
       const pIdx = this.prefetchQueue.indexOf(chunk);
@@ -69,15 +84,17 @@ export class HostFileServer {
         if (!this.transport.isOpen()) break;
 
         let chunk = null;
+        let urgent = false;
         if (this.urgentQueue.length > 0) {
           chunk = this.urgentQueue.shift();
+          urgent = true;
         } else if (this.prefetchQueue.length > 0) {
           chunk = this.prefetchQueue.shift();
         } else {
           break;
         }
 
-        await this._sendChunk(chunk);
+        await this._sendChunk(chunk, urgent);
       }
     } finally {
       this.pumping = false;
@@ -93,43 +110,54 @@ export class HostFileServer {
     }
   }
 
-  async _sendChunk(chunk) {
-    const start = chunk * this.chunkBytes;
-    const end = Math.min(this.file.size, start + this.chunkBytes);
-    const slice = this.file.slice(start, end);
-    const buf = await slice.arrayBuffer();
-    if (this.stopped) return;
+  async _sendChunk(chunk, urgent = false) {
+    this.activeChunk = chunk;
+    this.activeUrgent = urgent;
+    this.activeAbort = false;
 
-    const bytes = new Uint8Array(buf);
-    const chunkCrc = crc32(bytes);
-    const frameCount = Math.max(1, Math.ceil(bytes.byteLength / this.frameBytes));
+    try {
+      const start = chunk * this.chunkBytes;
+      const end = Math.min(this.file.size, start + this.chunkBytes);
+      const slice = this.file.slice(start, end);
+      const buf = await slice.arrayBuffer();
+      if (this.stopped || this.activeAbort) return;
 
-    for (let frameIdx = 0; frameIdx < frameCount; frameIdx++) {
-      if (this.stopped) return;
-      const canSend = await this.transport.waitForBackpressure();
-      if (!canSend || this.stopped) return;
+      const bytes = new Uint8Array(buf);
+      const chunkCrc = crc32(bytes);
+      const frameCount = Math.max(1, Math.ceil(bytes.byteLength / this.frameBytes));
 
-      const fStart = frameIdx * this.frameBytes;
-      const fEnd = Math.min(bytes.byteLength, fStart + this.frameBytes);
-      const payload = bytes.subarray(fStart, fEnd);
-      const crc = frameIdx === frameCount - 1 ? chunkCrc : 0;
+      for (let frameIdx = 0; frameIdx < frameCount; frameIdx++) {
+        if (this.stopped || this.activeAbort) return;
+        const canSend = await this.transport.waitForBackpressure();
+        if (!canSend || this.stopped || this.activeAbort) return;
 
-      const packet = packFrame({
-        id: this.transferId,
-        chunk,
-        frameIdx,
-        frameCount,
-        crc,
-        payload,
-      });
-      this.transport.sendFrame(packet);
+        const fStart = frameIdx * this.frameBytes;
+        const fEnd = Math.min(bytes.byteLength, fStart + this.frameBytes);
+        const payload = bytes.subarray(fStart, fEnd);
+        const crc = frameIdx === frameCount - 1 ? chunkCrc : 0;
+
+        const packet = packFrame({
+          id: this.transferId,
+          chunk,
+          frameIdx,
+          frameCount,
+          crc,
+          payload,
+        });
+        this.transport.sendFrame(packet);
+      }
+
+      this.servedChunks += 1;
+    } finally {
+      this.activeChunk = -1;
+      this.activeUrgent = false;
+      this.activeAbort = false;
     }
-
-    this.servedChunks += 1;
   }
 
   stop() {
     this.stopped = true;
+    this.activeAbort = true;
     this.urgentQueue.length = 0;
     this.prefetchQueue.length = 0;
   }

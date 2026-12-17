@@ -33,13 +33,13 @@
   --radius-lg: 16px;
 
   /* Shadows */
-  --shadow-btn: 0 2px 8px rgba(0, 0, 0, 0.3);
-  --shadow-glow: 0 0 20px rgba(244, 162, 97, 0.15);
-  --shadow-glow-strong: 0 0 30px rgba(244, 162, 97, 0.3);
-  --shadow-sheet: 0 -4px 32px rgba(0, 0, 0, 0.5);
+  --shadow-btn: 0 10px 24px rgba(10, 5, 1, 0.28);
+  --shadow-glow: 0 12px 28px rgba(10, 5, 1, 0.36);
+  --shadow-glow-strong: 0 8px 20px rgba(10, 5, 1, 0.42);
+  --shadow-sheet: 0 -8px 36px rgba(0, 0, 0, 0.55);
 
   /* Typography */
-  --font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-size-base: 16px;
   --font-size-sm: 0.85rem;
   --font-size-xs: 0.75rem;
@@ -152,31 +152,45 @@ body.loaded {
   font-family: 'Pacifico', cursive;
   font-size: var(--font-size-logo);
   font-weight: normal;
-  color: var(--text-heading);
-  letter-spacing: 0.08em;
-  line-height: 1.5;
-  padding-bottom: 0.5em;
-  margin-bottom: -0.4em;
-  background: linear-gradient(
-    135deg,
-    var(--text-heading) 0%,
-    var(--accent-warm) 50%,
-    var(--accent-coral) 100%
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: #fff6eb;
+  letter-spacing: 0.03em;
+  line-height: 1.45;
+  padding-bottom: 0.35em;
+  margin-bottom: -0.25em;
 }
 
 .home__tagline {
-  font-size: var(--font-size-sm);
-  color: var(--text-muted);
+  font-size: 0.95rem;
+  color: rgba(255, 244, 232, 0.78);
   margin-top: var(--space-sm);
-  line-height: 1.5;
+  line-height: 1.55;
   font-weight: var(--font-weight-normal);
-  max-width: 280px;
+  max-width: 300px;
   margin-left: auto;
   margin-right: auto;
+}
+
+.home__footer {
+  text-align: center;
+  color: rgba(255, 244, 232, 0.72);
+  margin-top: 36px;
+  font-size: 13.5px;
+}
+
+.home__footer a {
+  color: #fff8f0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.home__footer-links {
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: rgba(255, 244, 232, 0.65);
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 /* --- Navigation Buttons Section --- */
@@ -197,11 +211,9 @@ body.loaded {
   align-items: center;
   gap: var(--space-md);
   padding: var(--space-md) var(--space-lg);
-  background: var(--bg-secondary);
-  border: 1px solid rgba(244, 162, 97, 0.12);
+  background: linear-gradient(165deg, rgba(84, 58, 28, 0.72) 0%, rgba(49, 32, 13, 0.9) 100%);
+  border: 1px solid rgba(255, 248, 240, 0.12);
   border-radius: var(--radius-lg);
-  outline: 2px dashed var(--bg-primary);
-  outline-offset: -6px;
   box-shadow: var(--shadow-btn);
   transition:
     transform var(--duration-fast) var(--ease-smooth),
@@ -221,15 +233,15 @@ body.loaded {
 .nav-btn:nth-child(4) { animation-delay: 0.45s; }
 
 .nav-btn:hover {
-  transform: scale(1.02);
-  border-color: rgba(244, 162, 97, 0.3);
-  box-shadow: var(--shadow-btn), var(--shadow-glow);
-  background: var(--bg-card);
+  transform: translateY(-2px);
+  border-color: rgba(244, 162, 97, 0.48);
+  box-shadow: var(--shadow-glow);
+  background: linear-gradient(165deg, rgba(96, 66, 32, 0.82) 0%, rgba(56, 37, 15, 0.94) 100%);
 }
 
 .nav-btn:active {
-  transform: scale(0.98);
-  box-shadow: var(--shadow-btn), var(--shadow-glow-strong);
+  transform: scale(0.985);
+  box-shadow: var(--shadow-glow-strong);
   border-color: var(--accent-warm);
 }
 
@@ -240,14 +252,16 @@ body.loaded {
   justify-content: center;
   width: 40px;
   height: 40px;
+  border-radius: 11px;
+  background: rgba(244, 162, 97, 0.14);
   flex-shrink: 0;
 }
 
 .nav-btn__icon svg {
-  width: 24px;
-  height: 24px;
-  stroke: var(--bg-primary);
-  stroke-width: 1.8;
+  width: 22px;
+  height: 22px;
+  stroke: var(--accent-warm);
+  stroke-width: 1.9;
   fill: none;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -255,15 +269,16 @@ body.loaded {
 }
 
 .nav-btn:hover .nav-btn__icon svg {
-  stroke: var(--bg-primary);
+  stroke: #ffcf9e;
 }
 
 /* --- Button Label --- */
 .nav-btn__label {
   flex: 1;
   font-size: var(--font-size-btn);
-  font-weight: var(--font-weight-medium);
-  color: var(--text-primary);
+  font-weight: 600;
+  color: #fff8f0;
+  text-align: left;
 }
 
 /* --- Info Button (Lightbulb, Right) --- */
@@ -274,9 +289,9 @@ body.loaded {
   width: 36px;
   height: 36px;
   flex-shrink: 0;
-  border: 1px solid rgba(244, 162, 97, 0.15);
+  border: 1px solid rgba(255, 248, 240, 0.12);
   border-radius: var(--radius-sm);
-  background: var(--bg-primary);
+  background: rgba(255, 248, 240, 0.06);
   transition:
     background var(--duration-fast) var(--ease-smooth),
     border-color var(--duration-fast) var(--ease-smooth),
@@ -353,8 +368,8 @@ body.loaded {
   position: relative;
   width: 100%;
   max-width: 480px;
-  background: var(--bg-card);
-  border-top: 1px solid rgba(244, 162, 97, 0.2);
+  background: #2f1e0b;
+  border-top: 1px solid rgba(244, 162, 97, 0.22);
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   box-shadow: var(--shadow-sheet);
   padding: var(--space-lg) var(--space-lg) var(--space-2xl);
@@ -806,8 +821,10 @@ body.loaded {
   align-items: center;
   justify-content: space-between;
   padding: var(--space-sm) var(--space-md);
-  background: var(--bg-secondary);
-  border-bottom: 1px solid rgba(244, 162, 97, 0.08);
+  background: rgba(28, 17, 6, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(244, 162, 97, 0.14);
   position: sticky;
   top: 0;
   z-index: 50;
@@ -839,8 +856,7 @@ body.loaded {
 
 .yt-status-dot--connected {
   background: #4ade80;
-  box-shadow: 0 0 6px rgba(74, 222, 128, 0.6);
-  animation: pulse-green 2s ease infinite;
+  animation: pulse-green 2.4s ease-in-out infinite;
 }
 
 .yt-status-dot--connecting {
@@ -854,17 +870,17 @@ body.loaded {
 
 .yt-status-dot--waiting {
   background: var(--accent-warm);
-  animation: pulse-orange 3s ease infinite;
+  animation: pulse-orange 2.6s ease-in-out infinite;
 }
 
 @keyframes pulse-green {
-  0%, 100% { box-shadow: 0 0 4px rgba(74, 222, 128, 0.5); }
-  50%       { box-shadow: 0 0 10px rgba(74, 222, 128, 0.9); }
+  0%, 100% { opacity: 0.72; transform: scale(0.95); }
+  50%       { opacity: 1; transform: scale(1.05); }
 }
 
 @keyframes pulse-orange {
-  0%, 100% { box-shadow: 0 0 4px rgba(244, 162, 97, 0.3); }
-  50%       { box-shadow: 0 0 10px rgba(244, 162, 97, 0.8); }
+  0%, 100% { opacity: 0.65; transform: scale(0.95); }
+  50%       { opacity: 1; transform: scale(1.05); }
 }
 
 @keyframes blink {
@@ -972,9 +988,11 @@ body.loaded {
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  padding: var(--space-lg);
+  text-align: center;
   gap: var(--space-md);
-  background: var(--bg-secondary);
-  color: var(--text-muted);
+  background: #1b1106;
+  color: rgba(255, 244, 232, 0.78);
   font-size: var(--font-size-sm);
   z-index: 1;
 }
@@ -998,7 +1016,7 @@ body.loaded {
   gap: var(--space-xs);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
-  color: var(--text-primary);
+  color: #fff8f0;
   line-height: 1.3;
   /* Clamp to 2 lines */
   display: -webkit-box;
@@ -1062,7 +1080,7 @@ body.loaded {
   font-weight: var(--font-weight-normal);
   text-transform: none;
   letter-spacing: 0;
-  color: rgba(139, 139, 158, 0.7);
+  color: rgba(255, 244, 232, 0.72);
 }
 
 /* ── Queue ── */
@@ -1421,14 +1439,14 @@ body.loaded {
   top: calc(var(--space-md) + 48px); /* below status bar */
   left: 50%;
   transform: translateX(-50%) translateY(-16px);
-  background: var(--bg-card);
+  background: rgba(30, 19, 8, 0.94);
   border: 1px solid rgba(244, 162, 97, 0.25);
   border-radius: var(--radius-md);
   padding: var(--space-sm) var(--space-lg);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
-  color: var(--text-primary);
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
+  color: #fff8f0;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   z-index: 300;
   opacity: 0;
   pointer-events: none;
@@ -2172,8 +2190,8 @@ body.loaded {
   --text-muted: #b3b3b3;
   --overlay-bg: rgba(0, 0, 0, 0.8);
   --shadow-btn: 0 4px 12px rgba(0, 0, 0, 0.5);
-  --shadow-glow: 0 0 20px rgba(29, 185, 84, 0.2);
-  --shadow-glow-strong: 0 0 30px rgba(29, 185, 84, 0.4);
+  --shadow-glow: 0 12px 28px rgba(0, 0, 0, 0.36);
+  --shadow-glow-strong: 0 8px 20px rgba(0, 0, 0, 0.45);
 }
 
 /* ==========================================================================
@@ -2647,225 +2665,225 @@ body.loaded {
 .tab-bar__btn--active, .tab-bar__btn.active { color: var(--text-heading); }
 .tab-bar__btn--active .tab-bar__icon, .tab-bar__btn.active .tab-bar__icon { color: var(--accent-warm); }
 
- 
- / *   = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = 
-       P L A Y L I S T S   &   P O P U P 
-       = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = =   * / 
- 
- . a d d - m u s i c - t o g g l e - w r a p   { 
-     p a d d i n g :   0   2 0 p x   1 0 p x ; 
- } 
- . a d d - m u s i c - t o g g l e   { 
-     d i s p l a y :   f l e x ; 
-     b a c k g r o u n d :   v a r ( - - s u r f a c e - l i g h t ) ; 
-     b o r d e r - r a d i u s :   8 p x ; 
-     o v e r f l o w :   h i d d e n ; 
-     p a d d i n g :   4 p x ; 
- } 
- . a d d - m u s i c - t o g g l e - b t n   { 
-     f l e x :   1 ; 
-     p a d d i n g :   8 p x   0 ; 
-     t e x t - a l i g n :   c e n t e r ; 
-     f o n t - s i z e :   1 4 p x ; 
-     f o n t - w e i g h t :   5 0 0 ; 
-     c o l o r :   v a r ( - - t e x t - m u t e d ) ; 
-     b o r d e r - r a d i u s :   6 p x ; 
-     t r a n s i t i o n :   a l l   0 . 2 s   e a s e ; 
- } 
- . a d d - m u s i c - t o g g l e - b t n . a c t i v e   { 
-     b a c k g r o u n d :   v a r ( - - s u r f a c e - l i g h t e r ) ; 
-     c o l o r :   v a r ( - - t e x t - m a i n ) ; 
-     b o x - s h a d o w :   0   2 p x   4 p x   r g b a ( 0 , 0 , 0 , 0 . 2 ) ; 
- } 
- 
- . y t - p l a y l i s t s - e m p t y   { 
-     p a d d i n g :   4 0 p x   2 0 p x ; 
-     t e x t - a l i g n :   c e n t e r ; 
-     c o l o r :   v a r ( - - t e x t - m u t e d ) ; 
-     f o n t - s i z e :   1 5 p x ; 
- } 
- 
- . y t - p l a y l i s t s - g r i d   { 
-     p a d d i n g :   0   2 0 p x   2 0 p x ; 
-     d i s p l a y :   f l e x ; 
-     f l e x - d i r e c t i o n :   c o l u m n ; 
-     g a p :   1 2 p x ; 
- } 
- . p l a y l i s t - c a r d   { 
-     d i s p l a y :   f l e x ; 
-     a l i g n - i t e m s :   c e n t e r ; 
-     g a p :   1 6 p x ; 
-     p a d d i n g :   1 2 p x ; 
-     b a c k g r o u n d :   v a r ( - - s u r f a c e - l i g h t ) ; 
-     b o r d e r - r a d i u s :   1 2 p x ; 
-     c u r s o r :   p o i n t e r ; 
-     t r a n s i t i o n :   b a c k g r o u n d   0 . 2 s ; 
- } 
- . p l a y l i s t - c a r d : a c t i v e   {   b a c k g r o u n d :   v a r ( - - s u r f a c e - l i g h t e r ) ;   } 
- . p l a y l i s t - c a r d _ _ t h u m b   { 
-     w i d t h :   6 4 p x ; 
-     h e i g h t :   6 4 p x ; 
-     b o r d e r - r a d i u s :   8 p x ; 
-     o b j e c t - f i t :   c o v e r ; 
- } 
- . p l a y l i s t - c a r d _ _ t e x t   {   f l e x :   1 ;   m i n - w i d t h :   0 ;   } 
- . p l a y l i s t - c a r d _ _ t i t l e   { 
-     f o n t - w e i g h t :   6 0 0 ; 
-     f o n t - s i z e :   1 5 p x ; 
-     c o l o r :   v a r ( - - t e x t - m a i n ) ; 
-     m a r g i n - b o t t o m :   4 p x ; 
-     w h i t e - s p a c e :   n o w r a p ; 
-     o v e r f l o w :   h i d d e n ; 
-     t e x t - o v e r f l o w :   e l l i p s i s ; 
- } 
- . p l a y l i s t - c a r d _ _ s u b t i t l e   { 
-     f o n t - s i z e :   1 3 p x ; 
-     c o l o r :   v a r ( - - t e x t - m u t e d ) ; 
-     w h i t e - s p a c e :   n o w r a p ; 
-     o v e r f l o w :   h i d d e n ; 
-     t e x t - o v e r f l o w :   e l l i p s i s ; 
- } 
- 
- / *   P l a y l i s t   P o p u p   * / 
- . p l a y l i s t - p o p u p   { 
-     p o s i t i o n :   f i x e d ; 
-     i n s e t :   0 ; 
-     z - i n d e x :   1 0 0 0 ; 
-     d i s p l a y :   f l e x ; 
-     f l e x - d i r e c t i o n :   c o l u m n ; 
-     j u s t i f y - c o n t e n t :   f l e x - e n d ; 
-     p o i n t e r - e v e n t s :   n o n e ; 
- } 
- . p l a y l i s t - p o p u p . a c t i v e   {   p o i n t e r - e v e n t s :   a u t o ;   } 
- . p l a y l i s t - p o p u p _ _ b a c k d r o p   { 
-     p o s i t i o n :   a b s o l u t e ; 
-     i n s e t :   0 ; 
-     b a c k g r o u n d :   r g b a ( 0 , 0 , 0 , 0 . 6 ) ; 
-     o p a c i t y :   0 ; 
-     t r a n s i t i o n :   o p a c i t y   0 . 3 s   e a s e ; 
- } 
- . p l a y l i s t - p o p u p . a c t i v e   . p l a y l i s t - p o p u p _ _ b a c k d r o p   {   o p a c i t y :   1 ;   } 
- . p l a y l i s t - p o p u p _ _ c o n t e n t   { 
-     p o s i t i o n :   r e l a t i v e ; 
-     b a c k g r o u n d :   v a r ( - - s u r f a c e - m a i n ) ; 
-     w i d t h :   1 0 0 % ; 
-     h e i g h t :   8 5 v h ; 
-     b o r d e r - r a d i u s :   2 4 p x   2 4 p x   0   0 ; 
-     d i s p l a y :   f l e x ; 
-     f l e x - d i r e c t i o n :   c o l u m n ; 
-     t r a n s f o r m :   t r a n s l a t e Y ( 1 0 0 % ) ; 
-     t r a n s i t i o n :   t r a n s f o r m   0 . 3 s   c u b i c - b e z i e r ( 0 . 3 2 ,   0 . 7 2 ,   0 ,   1 ) ; 
-     b o x - s h a d o w :   0   - 4 p x   2 0 p x   r g b a ( 0 , 0 , 0 , 0 . 5 ) ; 
- } 
- . p l a y l i s t - p o p u p . a c t i v e   . p l a y l i s t - p o p u p _ _ c o n t e n t   {   t r a n s f o r m :   t r a n s l a t e Y ( 0 ) ;   } 
- . p l a y l i s t - p o p u p _ _ h a n d l e   { 
-     w i d t h :   4 0 p x ; 
-     h e i g h t :   4 p x ; 
-     b a c k g r o u n d :   r g b a ( 2 5 5 , 2 5 5 , 2 5 5 , 0 . 2 ) ; 
-     b o r d e r - r a d i u s :   2 p x ; 
-     m a r g i n :   1 2 p x   a u t o ; 
- } 
- . p l a y l i s t - p o p u p _ _ h e a d e r   { 
-     d i s p l a y :   f l e x ; 
-     a l i g n - i t e m s :   c e n t e r ; 
-     g a p :   1 6 p x ; 
-     p a d d i n g :   0   2 0 p x   2 0 p x ; 
-     b o r d e r - b o t t o m :   1 p x   s o l i d   r g b a ( 2 5 5 , 2 5 5 , 2 5 5 , 0 . 0 5 ) ; 
- } 
- . p l a y l i s t - p o p u p _ _ t h u m b   { 
-     w i d t h :   6 4 p x ; 
-     h e i g h t :   6 4 p x ; 
-     b o r d e r - r a d i u s :   8 p x ; 
-     o b j e c t - f i t :   c o v e r ; 
- } 
- . p l a y l i s t - p o p u p _ _ i n f o   {   f l e x :   1 ;   m i n - w i d t h :   0 ;   } 
- . p l a y l i s t - p o p u p _ _ t i t l e   { 
-     f o n t - s i z e :   1 8 p x ; 
-     f o n t - w e i g h t :   7 0 0 ; 
-     m a r g i n - b o t t o m :   4 p x ; 
-     w h i t e - s p a c e :   n o w r a p ; 
-     o v e r f l o w :   h i d d e n ; 
-     t e x t - o v e r f l o w :   e l l i p s i s ; 
- } 
- . p l a y l i s t - p o p u p _ _ s u b t i t l e   { 
-     f o n t - s i z e :   1 4 p x ; 
-     c o l o r :   v a r ( - - t e x t - m u t e d ) ; 
- } 
- . p l a y l i s t - p o p u p _ _ s e a r c h   { 
-     m a r g i n :   1 6 p x   2 0 p x ; 
-     p o s i t i o n :   r e l a t i v e ; 
- } 
- . p l a y l i s t - p o p u p _ _ s e a r c h   s v g   { 
-     p o s i t i o n :   a b s o l u t e ; 
-     l e f t :   1 2 p x ; 
-     t o p :   5 0 % ; 
-     t r a n s f o r m :   t r a n s l a t e Y ( - 5 0 % ) ; 
-     c o l o r :   v a r ( - - t e x t - m u t e d ) ; 
- } 
- . p l a y l i s t - p o p u p _ _ s e a r c h   i n p u t   { 
-     w i d t h :   1 0 0 % ; 
-     b a c k g r o u n d :   v a r ( - - s u r f a c e - l i g h t ) ; 
-     b o r d e r :   n o n e ; 
-     b o r d e r - r a d i u s :   8 p x ; 
-     p a d d i n g :   1 2 p x   1 2 p x   1 2 p x   3 6 p x ; 
-     c o l o r :   v a r ( - - t e x t - m a i n ) ; 
-     f o n t - s i z e :   1 5 p x ; 
- } 
- . p l a y l i s t - p o p u p _ _ s e a r c h   i n p u t : f o c u s   {   o u t l i n e :   1 p x   s o l i d   v a r ( - - a c c e n t - w a r m ) ;   } 
- . p l a y l i s t - p o p u p _ _ l i s t   { 
-     f l e x :   1 ; 
-     o v e r f l o w - y :   a u t o ; 
-     p a d d i n g :   0   2 0 p x   2 0 p x ; 
-     l i s t - s t y l e :   n o n e ; 
- } 
- 
- / *   P l a y l i s t   T r a c k   a d j u s t m e n t s   * / 
- . p l a y l i s t - t r a c k   { 
-     d i s p l a y :   f l e x ; 
-     a l i g n - i t e m s :   c e n t e r ; 
-     g a p :   1 2 p x ; 
-     p a d d i n g :   1 2 p x   0 ; 
-     b o r d e r - b o t t o m :   1 p x   s o l i d   r g b a ( 2 5 5 , 2 5 5 , 2 5 5 , 0 . 0 5 ) ; 
- } 
- . p l a y l i s t - t r a c k _ _ t h u m b   { 
-     w i d t h :   4 8 p x ; 
-     h e i g h t :   4 8 p x ; 
-     b o r d e r - r a d i u s :   6 p x ; 
-     o b j e c t - f i t :   c o v e r ; 
- } 
- . p l a y l i s t - t r a c k _ _ m e t a   {   f l e x :   1 ;   m i n - w i d t h :   0 ;   } 
- . p l a y l i s t - t r a c k _ _ t i t l e   { 
-     f o n t - s i z e :   1 5 p x ; 
-     f o n t - w e i g h t :   5 0 0 ; 
-     m a r g i n - b o t t o m :   4 p x ; 
-     w h i t e - s p a c e :   n o w r a p ; 
-     o v e r f l o w :   h i d d e n ; 
-     t e x t - o v e r f l o w :   e l l i p s i s ; 
- } 
- . p l a y l i s t - t r a c k _ _ s u b t i t l e   { 
-     f o n t - s i z e :   1 3 p x ; 
-     c o l o r :   v a r ( - - t e x t - m u t e d ) ; 
-     w h i t e - s p a c e :   n o w r a p ; 
-     o v e r f l o w :   h i d d e n ; 
-     t e x t - o v e r f l o w :   e l l i p s i s ; 
- } 
- . p l a y l i s t - t r a c k _ _ a d d - b t n   { 
-     b a c k g r o u n d :   v a r ( - - s u r f a c e - l i g h t ) ; 
-     c o l o r :   v a r ( - - t e x t - m a i n ) ; 
-     b o r d e r - r a d i u s :   1 6 p x ; 
-     p a d d i n g :   6 p x   1 2 p x ; 
-     f o n t - s i z e :   1 3 p x ; 
-     f o n t - w e i g h t :   6 0 0 ; 
-     t r a n s i t i o n :   b a c k g r o u n d   0 . 2 s ; 
-     d i s p l a y :   f l e x ; 
-     a l i g n - i t e m s :   c e n t e r ; 
-     j u s t i f y - c o n t e n t :   c e n t e r ; 
-     m i n - w i d t h :   6 0 p x ; 
- } 
- . p l a y l i s t - t r a c k _ _ a d d - b t n : a c t i v e   {   b a c k g r o u n d :   v a r ( - - s u r f a c e - l i g h t e r ) ;   } 
- . p l a y l i s t - t r a c k _ _ a d d - b t n . l o a d i n g   . p l a y l i s t - t r a c k _ _ a d d - t e x t   {   d i s p l a y :   n o n e ;   } 
- . p l a y l i s t - t r a c k _ _ a d d - b t n . l o a d i n g   . p l a y l i s t - t r a c k _ _ a d d - s p i n n e r   {   d i s p l a y :   b l o c k ;   a n i m a t i o n :   s p i n   1 s   l i n e a r   i n f i n i t e ;   } 
- @ k e y f r a m e s   s p i n   {   1 0 0 %   {   t r a n s f o r m :   r o t a t e ( 3 6 0 d e g ) ;   }   } 
- 
- 
- 
+
+
+/* =========================================
+   PLAYLISTS & POPUP
+   ========================================= */
+
+.add-music-toggle-wrap {
+  padding: 0 20px 10px;
+}
+.add-music-toggle {
+  display: flex;
+  background: var(--surface-light);
+  border-radius: 8px;
+  overflow: hidden;
+  padding: 4px;
+}
+.add-music-toggle-btn {
+  flex: 1;
+  padding: 8px 0;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-muted);
+  border-radius: 6px;
+  transition: all 0.2s ease;
+}
+.add-music-toggle-btn.active {
+  background: var(--surface-lighter);
+  color: var(--text-main);
+  box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+}
+
+.yt-playlists-empty {
+  padding: 40px 20px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 15px;
+}
+
+.yt-playlists-grid {
+  padding: 0 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.playlist-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px;
+  background: var(--surface-light);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.playlist-card:active { background: var(--surface-lighter); }
+.playlist-card__thumb {
+  width: 64px;
+  height: 64px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+.playlist-card__text { flex: 1; min-width: 0; }
+.playlist-card__title {
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--text-main);
+  margin-bottom: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.playlist-card__subtitle {
+  font-size: 13px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Playlist Popup */
+.playlist-popup {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+.playlist-popup.active { pointer-events: auto; }
+.playlist-popup__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0,0,0,0.6);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.playlist-popup.active .playlist-popup__backdrop { opacity: 1; }
+.playlist-popup__content {
+  position: relative;
+  background: var(--surface-main);
+  width: 100%;
+  height: 85vh;
+  border-radius: 24px 24px 0 0;
+  display: flex;
+  flex-direction: column;
+  transform: translateY(100%);
+  transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+  box-shadow: 0 -4px 20px rgba(0,0,0,0.5);
+}
+.playlist-popup.active .playlist-popup__content { transform: translateY(0); }
+.playlist-popup__handle {
+  width: 40px;
+  height: 4px;
+  background: rgba(255,255,255,0.2);
+  border-radius: 2px;
+  margin: 12px auto;
+}
+.playlist-popup__header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 20px 20px;
+  border-bottom: 1px solid rgba(255,255,255,0.05);
+}
+.playlist-popup__thumb {
+  width: 64px;
+  height: 64px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+.playlist-popup__info { flex: 1; min-width: 0; }
+.playlist-popup__title {
+  font-size: 18px;
+  font-weight: 700;
+  margin-bottom: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.playlist-popup__subtitle {
+  font-size: 14px;
+  color: var(--text-muted);
+}
+.playlist-popup__search {
+  margin: 16px 20px;
+  position: relative;
+}
+.playlist-popup__search svg {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+}
+.playlist-popup__search input {
+  width: 100%;
+  background: var(--surface-light);
+  border: none;
+  border-radius: 8px;
+  padding: 12px 12px 12px 36px;
+  color: var(--text-main);
+  font-size: 15px;
+}
+.playlist-popup__search input:focus { outline: 1px solid var(--accent-warm); }
+.playlist-popup__list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 20px 20px;
+  list-style: none;
+}
+
+/* Playlist Track adjustments */
+.playlist-track {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid rgba(255,255,255,0.05);
+}
+.playlist-track__thumb {
+  width: 48px;
+  height: 48px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+.playlist-track__meta { flex: 1; min-width: 0; }
+.playlist-track__title {
+  font-size: 15px;
+  font-weight: 500;
+  margin-bottom: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.playlist-track__subtitle {
+  font-size: 13px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.playlist-track__add-btn {
+  background: var(--surface-light);
+  color: var(--text-main);
+  border-radius: 16px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  transition: background 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 60px;
+}
+.playlist-track__add-btn:active { background: var(--surface-lighter); }
+.playlist-track__add-btn.loading .playlist-track__add-text { display: none; }
+.playlist-track__add-btn.loading .playlist-track__add-spinner { display: block; animation: spin 1s linear infinite; }
+@keyframes spin { 100% { transform: rotate(360deg); } }
+
+

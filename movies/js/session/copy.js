@@ -5,7 +5,7 @@
    without exclamation marks or technical jargon.
    ============================================= */
 
-import { ERRORS, PHASES, formatClockTime, formatMobileDataGb } from './config.js';
+import { ERRORS, PHASES, formatClockTime } from './config.js';
 
 export const BANNED_TERMS = Object.freeze([
   'buffer', 'chunk', 'cache', 'stream', 'streaming', 'peer', 'p2p',
@@ -29,10 +29,10 @@ export const MODE_COPY = Object.freeze({
   subheading: 'Pick one option below, or join when your friend shares a movie.',
   localTitle: 'Both have the movie',
   localDesc: 'Each of you picks the same video file from your own device.',
-  localBadge: 'Classic mode',
+  localBadge: '',
   sharedTitle: 'Share from one device',
   sharedDesc: 'One of you picks a movie file and both watch it together.',
-  sharedBadge: 'New',
+  sharedBadge: '',
   switchMode: 'Switch mode',
 });
 
@@ -42,14 +42,8 @@ export const WAITING_COPY = Object.freeze({
   hostInsteadBtn: 'Share a movie instead',
 });
 
-export function getDataNote(role, movie) {
-  if (!movie) return '';
-  const gb = formatMobileDataGb(movie.sizeBytes);
-  const title = movie.title || 'this movie';
-  if (role === 'host') {
-    return `Sharing ${title} uses about ${gb} GB of mobile data for each of you. Wi-Fi is gentler on your plan.`;
-  }
-  return `Watching uses about ${gb} GB of mobile data. Wi-Fi is gentler on your plan.`;
+export function getDataNote() {
+  return '';
 }
 
 export function getErrorCopy(errorCode, role) {
@@ -137,76 +131,47 @@ export function getPhaseCopy(view, extras = {}) {
     case PHASES.OFFERING:
       return role === 'host'
         ? {
-            headline: 'Waiting for your friend to join',
-            support: 'They can tap Join as soon as they open Movies.',
+            headline: 'Waiting for your friend',
+            support: 'They can join as soon as they open Movies.',
           }
         : {
             headline: `Your friend is hosting ${title}`,
-            support: getDataNote('viewer', view.movie),
+            support: '',
             primaryLabel: 'Join',
             secondaryLabel: 'Not now',
           };
     case PHASES.PREPARING:
-      return role === 'host'
-        ? {
-            headline: `Getting ${title} ready for your friend`,
-            support: 'Keep this screen open while it gets ready.',
-          }
-        : {
-            headline: `Getting ${title} ready`,
-            support: 'Only a short wait before you both can press play.',
-          };
+      return {
+        headline: 'Starting…',
+        support: '',
+      };
     case PHASES.READY:
-      if (count != null && count > 0) {
-        return {
-          headline: `Starting in ${count}`,
-          support: 'Both screens will begin together.',
-        };
-      }
-      return role === 'host'
-        ? {
-            headline: 'Ready when you are',
-            support: 'Starts on both screens at the same moment.',
-            primaryLabel: 'Play for both',
-          }
-        : {
-            headline: 'Ready. Waiting for your friend to press play',
-            support: 'Playback will start together automatically.',
-          };
+      return {
+        headline: 'Starting…',
+        support: '',
+      };
     case PHASES.HOLDING:
-      if (count != null && count > 0) {
-        return {
-          headline: `Back in ${count}`,
-          support: 'Resuming together.',
-        };
-      }
       if (view.holdCause === 'me') {
         return {
-          headline: 'Catching up, one moment',
-          support: 'Playback will continue together shortly.',
+          headline: '',
+          support: '',
         };
       }
       return {
-        headline: 'Giving your friend a moment',
-        support: 'Playback will resume together once they catch up.',
+        headline: 'Waiting for your friend',
+        support: '',
       };
     case PHASES.SEEKING: {
-      const timeText = formatClockTime(extras.seekTargetSec || 0);
       return {
-        headline: `Jumping to ${timeText}`,
-        support: count != null && count > 0 ? `Back in ${count}` : 'Getting that scene ready for both of you.',
+        headline: '',
+        support: '',
       };
     }
     case PHASES.RECONNECTING:
-      return role === 'host'
-        ? {
-            headline: 'Your friend is reconnecting',
-            support: 'Waiting for them to come back.',
-          }
-        : {
-            headline: 'Your friend is reconnecting. You can keep watching.',
-            support: 'You will line back up automatically when they return.',
-          };
+      return {
+        headline: 'Reconnecting…',
+        support: '',
+      };
     case PHASES.ENDED:
       return {
         headline: "That's a wrap",
@@ -231,7 +196,7 @@ export function getPhaseCopy(view, extras = {}) {
 }
 
 export const BANNERS = Object.freeze({
-  slowConnection: 'The connection is slow right now. Short pauses may happen.',
+  slowConnection: '',
   hostTabHidden: 'Keep this screen open so your friend can keep watching',
   duplicateTab: 'Already open in another tab',
   subtitlesFallback: "Subtitles aren't available for this movie.",

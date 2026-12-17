@@ -7,8 +7,9 @@
 import { CONFIG, PHASES } from './config.js';
 
 export class SyncGate {
-  constructor({ role, sendSync, onPhaseChange, onCountdown, onApplyPlay, onApplyPause, onApplySeek, onSlowConnection, onConnectionChange, onAuthoritativeState }) {
+  constructor({ role, autoStart = true, sendSync, onPhaseChange, onCountdown, onApplyPlay, onApplyPause, onApplySeek, onSlowConnection, onConnectionChange, onAuthoritativeState }) {
     this.role = role;
+    this.autoStart = autoStart;
     this.sendSync = sendSync;
     this.onPhaseChange = onPhaseChange;
     this.onCountdown = onCountdown;
@@ -87,6 +88,10 @@ export class SyncGate {
 
   setPhase(nextPhase, holdCause = null) {
     const changed = this.phase !== nextPhase || this.holdCause !== holdCause;
+    if (nextPhase === PHASES.PLAYING || nextPhase === PHASES.PAUSED || nextPhase === PHASES.ENDED || nextPhase === PHASES.FAILED || nextPhase === PHASES.IDLE) {
+      clearInterval(this.countdownTimer);
+      this.countdownTimer = null;
+    }
     this.phase = nextPhase;
     this.holdCause = holdCause;
     if (changed) {
@@ -218,7 +223,7 @@ export class SyncGate {
   _evaluateState() {
     if (this.stopped) return;
 
-    // Preparing -> Ready (or catch up to active playback for late joiner/reloader)
+    // Preparing -> Ready (or catch up to active playback for late joiner/reloader, or auto-start)
     if (this.phase === PHASES.PREPARING && this._canBothStart()) {
       if (this.role === 'viewer' && (this.remote.phase === PHASES.PLAYING || this.remote.phase === PHASES.PAUSED)) {
         const target = this.remote.positionSec || 0;
@@ -231,15 +236,19 @@ export class SyncGate {
         return;
       }
       this.setPhase(PHASES.READY);
+      if (this.role === 'host' && this.autoStart && !this.countdownTimer) {
+        this.requestPlay(true);
+      }
       return;
     }
 
-    // Seeking -> Ready to resume when target has >= START_AT_SEC ready
+    // Seeking -> Ready to resume immediately when target has >= SEEK_AT_SEC ready
     if (this.phase === PHASES.SEEKING && this.role === 'host') {
-      const localOk = this._hasEnoughReady(this.localReadyAheadSec, this.seekTargetSec, CONFIG.START_AT_SEC);
-      const remoteOk = this._hasEnoughReady(this.remote.readyAheadSec, this.seekTargetSec, CONFIG.START_AT_SEC);
-      if (localOk && remoteOk && this.localVideoReady && this.remote.videoReady) {
-        this._broadcastRelease(this.seekTargetSec, false);
+      const seekMin = CONFIG.SEEK_AT_SEC || CONFIG.START_AT_SEC;
+      const localOk = this._hasEnoughReady(this.localReadyAheadSec, this.seekTargetSec, seekMin);
+      const remoteOk = this._hasEnoughReady(this.remote.readyAheadSec, this.seekTargetSec, seekMin);
+      if (localOk && remoteOk && this.localVideoReady && this.remote.videoReady && !this.countdownTimer) {
+        this._broadcastRelease(this.seekTargetSec, true);
       }
       return;
     }
@@ -283,6 +292,8 @@ export class SyncGate {
 
   _enterLocalHold() {
     if (this.phase === PHASES.HOLDING) return;
+    clearInterval(this.countdownTimer);
+    this.countdownTimer = null;
     this.holdStartedAt = Date.now();
     this._recordHoldEvent();
     this.setPhase(PHASES.HOLDING, 'me');
@@ -296,14 +307,16 @@ export class SyncGate {
   }
 
   // User actions (allowed by either host or viewer when playing/paused)
-  requestPlay() {
+  requestPlay(auto = false) {
     if (this.stopped) return;
     if (this.phase === PHASES.READY) {
       if (this.role !== 'host' || !this._canBothStart()) return;
-      const targetTimeMs = Date.now() + (CONFIG.COUNTDOWN_SEC * 1000);
+      const withCountdown = !auto && CONFIG.COUNTDOWN_SEC > 0;
+      const leadMs = withCountdown ? (CONFIG.COUNTDOWN_SEC * 1000) : 250;
+      const targetTimeMs = Date.now() + leadMs;
       const seq = ++this.seq;
-      this.sendSync({ type: 'mv_play', targetTimeMs, positionSec: 0, seq, withCountdown: true });
-      this._schedulePlayAt(targetTimeMs, 0, true);
+      this.sendSync({ type: 'mv_play', targetTimeMs, positionSec: 0, seq, withCountdown });
+      this._schedulePlayAt(targetTimeMs, 0, withCountdown);
       return;
     }
     if (this.phase === PHASES.PAUSED) {
@@ -339,6 +352,9 @@ export class SyncGate {
       clearInterval(this.countdownTimer);
       this.countdownTimer = null;
       if (this.onCountdown) this.onCountdown(null);
+      this.localVideoReady = false;
+      this.remote.videoReady = false;
+      this.localPositionSec = clamped;
       this.setPhase(PHASES.SEEKING);
       if (this.onApplyPause) this.onApplyPause(clamped);
       if (this.onApplySeek) this.onApplySeek(clamped);
@@ -347,11 +363,12 @@ export class SyncGate {
   }
 
   _broadcastRelease(positionSec, silent) {
-    const delayMs = silent ? 1000 : (CONFIG.COUNTDOWN_SEC * 1000);
+    const useCountdown = !silent && CONFIG.COUNTDOWN_SEC > 0;
+    const delayMs = useCountdown ? (CONFIG.COUNTDOWN_SEC * 1000) : 200;
     const targetTimeMs = Date.now() + delayMs;
     const seq = ++this.seq;
-    this.sendSync({ type: 'mv_release', targetTimeMs, positionSec, silent, seq });
-    this._scheduleReleaseAt(targetTimeMs, positionSec, silent);
+    this.sendSync({ type: 'mv_release', targetTimeMs, positionSec, silent: !useCountdown, seq });
+    this._scheduleReleaseAt(targetTimeMs, positionSec, !useCountdown);
   }
 
   _schedulePlayAt(localTargetMs, positionSec, withCountdown) {
@@ -518,6 +535,9 @@ export class SyncGate {
           clearInterval(this.countdownTimer);
           this.countdownTimer = null;
           if (this.onCountdown) this.onCountdown(null);
+          this.localVideoReady = false;
+          this.remote.videoReady = false;
+          this.localPositionSec = pos;
           this.setPhase(PHASES.SEEKING);
           if (this.onApplyPause) this.onApplyPause(pos);
           if (this.onApplySeek) this.onApplySeek(pos);
@@ -529,6 +549,8 @@ export class SyncGate {
       }
 
       case 'mv_seek_ready': {
+        if (typeof msg.readyAheadSec === 'number') this.remote.readyAheadSec = msg.readyAheadSec;
+        this.remote.videoReady = true;
         if (this.phase === PHASES.SEEKING && this.role === 'host') {
           this._evaluateState();
         }

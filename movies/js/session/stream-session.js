@@ -136,6 +136,9 @@ export class StreamSession {
       this._requestWakeLock();
     });
 
+    on(v, 'seeked', () => this._onVideoSeekOrCanPlay());
+    on(v, 'canplay', () => this._onVideoSeekOrCanPlay());
+
     on(v, 'pause', () => {
       this._scheduleWakeLockPauseRelease();
     });
@@ -171,6 +174,45 @@ export class StreamSession {
         if (this._fileServer) this._fileServer.resume();
       }
     });
+  }
+
+  _onVideoSeekOrCanPlay() {
+    if (!this._syncGate) return;
+    const v = this._video;
+    if (v.seeking || v.readyState < 2) return;
+    const readyAhead = this._computeReadyAheadSec();
+    const pos = v.currentTime || 0;
+    this._syncGate.updateLocalState({
+      positionSec: pos,
+      readyAheadSec: readyAhead,
+      videoReady: true,
+    });
+    if (
+      this._state.role === 'viewer' &&
+      this._syncGate.phase === PHASES.SEEKING &&
+      (readyAhead >= CONFIG.SEEK_AT_SEC || this._syncGate._isNearEnd(pos, CONFIG.SEEK_AT_SEC))
+    ) {
+      this._syncGate.sendSync({
+        type: 'mv_seek_ready',
+        readyAheadSec: readyAhead,
+        positionSec: pos,
+      });
+    }
+  }
+
+  _isVideoTimeBuffered(sec, minAheadSec = 1.5) {
+    const v = this._video;
+    if (!v || !v.buffered || !v.buffered.length) return false;
+    const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+    const needUntil = dur > 0 ? Math.min(dur, sec + minAheadSec) : (sec + minAheadSec);
+    for (let i = 0; i < v.buffered.length; i++) {
+      const start = v.buffered.start(i);
+      const end = v.buffered.end(i);
+      if (sec >= start - 0.1 && end >= needUntil - 0.25) {
+        return true;
+      }
+    }
+    return false;
   }
 
   _computeReadyAheadSec() {
@@ -224,6 +266,8 @@ export class StreamSession {
   }
 
   async host(file, subtitleFile, precomputed = null) {
+    // Prime media element synchronously inside user gesture to help mobile autoplay
+    try { this._video.load(); } catch (_) {}
     await this._teardownTransportAndMedia();
     this._cleanedUp = false;
 
@@ -338,6 +382,8 @@ export class StreamSession {
       return;
     }
 
+    // Prime media element synchronously inside user gesture to help mobile autoplay
+    try { this._video.load(); } catch (_) {}
     const offer = this._pendingOffer;
     await this._teardownTransportAndMedia();
     this._cleanedUp = false;
@@ -464,6 +510,18 @@ export class StreamSession {
         const p = v.play();
         if (p && typeof p.catch === 'function') {
           p.catch(() => {
+            if (!v.muted) {
+              v.muted = true;
+              const pm = v.play();
+              if (pm && typeof pm.then === 'function') {
+                pm.then(() => {
+                  if (this.onBanner) this.onBanner('tap_to_unmute');
+                }).catch(() => {
+                  if (this.onBanner) this.onBanner('tap_to_play');
+                });
+                return;
+              }
+            }
             if (this.onBanner) this.onBanner('tap_to_play');
           });
         }
@@ -480,7 +538,15 @@ export class StreamSession {
       onApplySeek: (posSec) => {
         const v = this._video;
         try { v.currentTime = posSec; } catch (_) {}
-        if (this._prefetcher) this._prefetcher.updateVideoTime(posSec);
+        if (this._prefetcher && this._chunkStore) {
+          const estByte = Math.floor(posSec * this._chunkStore.avgBytesPerSec);
+          if (this._syncGate && this._syncGate.phase === PHASES.SEEKING) {
+            this._prefetcher.seekTo(estByte);
+          } else {
+            this._prefetcher.updateVideoTime(posSec);
+          }
+        }
+        setTimeout(() => this._onVideoSeekOrCanPlay(), 25);
       },
       onSlowConnection: () => {
         if (this.onBanner) this.onBanner('slow_connection');
@@ -610,6 +676,18 @@ export class StreamSession {
         this._patch({ prepareProgress: mapped, readyAheadSec });
         if (this._syncGate) {
           this._syncGate.updateLocalState({ readyAheadSec });
+          if (
+            this._syncGate.phase === PHASES.SEEKING &&
+            !this._video.seeking &&
+            this._video.readyState >= 2 &&
+            (readyAheadSec >= CONFIG.SEEK_AT_SEC || this._syncGate._isNearEnd(this._video.currentTime || 0, CONFIG.SEEK_AT_SEC))
+          ) {
+            this._syncGate.sendSync({
+              type: 'mv_seek_ready',
+              readyAheadSec,
+              positionSec: this._video.currentTime || 0,
+            });
+          }
         }
       },
       onFatalError: (code) => this._fail(code, true),
@@ -651,8 +729,8 @@ export class StreamSession {
       }
     };
 
-    this._chunkStore.onChunkStored = (chunk) => {
-      if (this._playbackSource) this._playbackSource.notifyChunkReady(chunk);
+    this._chunkStore.onChunkStored = (chunk, bytes) => {
+      if (this._playbackSource) this._playbackSource.notifyChunkReady(chunk, bytes);
       if (this._prefetcher) this._prefetcher.onChunkStored(chunk);
       maybeAttachStream();
     };
@@ -815,10 +893,13 @@ export class StreamSession {
     if (this._state.role === 'host') {
       const cur = this._video.currentTime || 0;
       const remoteAhead = this._syncGate.remote.readyAheadSec || 0;
-      insideReady = sec >= cur && (sec - cur) <= Math.max(0, remoteAhead - 2);
+      const minBack = Math.max(0, cur - Math.max(0, CONFIG.KEEP_BEHIND_SEC - 15));
+      const maxAhead = cur + Math.max(0, remoteAhead - CONFIG.SEEK_AT_SEC);
+      insideReady = sec >= minBack && sec <= maxAhead;
     } else if (this._chunkStore) {
       const targetByte = Math.floor(sec * this._chunkStore.avgBytesPerSec);
-      insideReady = this._chunkStore.readyAheadSec(targetByte) >= CONFIG.HOLD_BELOW_SEC;
+      insideReady = this._isVideoTimeBuffered(sec, CONFIG.SEEK_AT_SEC) ||
+        this._chunkStore.readyAheadSec(targetByte) >= CONFIG.SEEK_AT_SEC;
     }
     this._syncGate.requestSeek(sec, insideReady);
   }

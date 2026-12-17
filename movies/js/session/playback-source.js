@@ -76,21 +76,27 @@ export class PlaybackSource {
     navigator.serviceWorker.addEventListener('message', this.swListener);
   }
 
-  notifyChunkReady(chunk) {
+  notifyChunkReady(chunk, bytes = null) {
     const timer = this.waitTimers.get(chunk);
     if (timer) {
       clearTimeout(timer);
       this.waitTimers.delete(chunk);
     }
-    this._postToSw({ t: 'sw_have', sessionId: this.sessionId, chunk });
+    if (bytes && bytes.byteLength > 0) {
+      const copy = bytes.slice();
+      this._postToSw({ t: 'sw_have', sessionId: this.sessionId, chunk, data: copy.buffer }, [copy.buffer]);
+    } else {
+      this._postToSw({ t: 'sw_have', sessionId: this.sessionId, chunk });
+    }
   }
 
-  async _postToSw(payload) {
+  async _postToSw(payload, transfer = undefined) {
     const target = navigator.serviceWorker.controller ||
       (this.registration && (this.registration.active || this.registration.waiting || this.registration.installing));
     if (!target) return;
     try {
-      target.postMessage(payload);
+      if (transfer && transfer.length) target.postMessage(payload, transfer);
+      else target.postMessage(payload);
     } catch (_) {}
   }
 
