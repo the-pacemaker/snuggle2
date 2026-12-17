@@ -7,7 +7,7 @@
 import initCore, { Session } from './bcore.js';
 
 const FRAME_MS = 1000 / 60.0988;
-const T_HASH = 1, T_PING = 2, T_PONG = 3, T_START = 0x30, T_STATE = 0x21, T_STATE_REQ = 0x20;
+const T_HASH = 1, T_PING = 2, T_PONG = 3, T_HELLO = 0x10, T_START = 0x30, T_STATE = 0x21, T_STATE_REQ = 0x20;
 const PAD = { A: 1, B: 2, SELECT: 4, START: 8, UP: 16, DOWN: 32, LEFT: 64, RIGHT: 128 };
 const KEYMAP = {
   ArrowUp: PAD.UP, ArrowDown: PAD.DOWN, ArrowLeft: PAD.LEFT, ArrowRight: PAD.RIGHT,
@@ -36,6 +36,18 @@ const CSS = `
 
 function attr(el, name, dflt) { const v = el.getAttribute('data-' + name); return v === null ? dflt : v; }
 const nowMs = () => performance.now();
+function getTabSessionId() {
+  try {
+    let id = sessionStorage.getItem('bcoop_tab_sid');
+    if (!id) {
+      id = 'bc_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+      sessionStorage.setItem('bcoop_tab_sid', id);
+    }
+    return id;
+  } catch (_) {
+    return 'bc_' + Math.random().toString(36).slice(2, 10);
+  }
+}
 
 export function mount(elementId) {
   const host = document.getElementById(elementId);
@@ -83,13 +95,16 @@ export function mount(elementId) {
 
   // ---------- shared state / page hooks ----------
   const S = (window.__bc_state = window.__bc_state || {});
-  S.isLocalInactive = false; S.isPeerPaused = false; S.peerPresent = false; S.pauseChannel = null;
-  let booting = false, wsDelay = 1500, softTimer = 0, unstableShown = false, resyncCount = 0, noRetry = false, stopped = false, status = 'loading', session = null, rom = null;
+  S.isLocalInactive = false; S.isPeerPaused = false; S.isWaitingRejoin = false; S.peerPresent = false; S.pauseChannel = null;
+  const tabSessionId = getTabSessionId(), instanceId = Math.random().toString(36).slice(2, 10);
+  let booting = false, wsDelay = 1500, softTimer = 0, discTimer = 0, iceFailTimer = 0, reconnectTimer = 0;
+  let unstableShown = false, resyncCount = 0, noRetry = false, stopped = false, status = 'loading', session = null, rom = null;
   let ws = null, serverSlot = null, pc = null, chControl = null, chInput = null, chPause = null;
   let channelsOpen = false, begun = false, running = false, online = false, resyncPending = 0;
   let rttMs = 60, lastStallAt = 0, stalledSince = 0, lastStatusSent = '';
   let pendingSignals = [], pendingIce = [], remoteDescSet = false;
-  let rxState = null, lastHudAt = 0, padBits = 0, acc = 0, lastT = 0, raf = 0, pingTimer = 0, joinSent = false;
+  let rxState = null, lastHudAt = 0, padBits = 0, acc = 0, lastT = 0, raf = 0, pingTimer = 0;
+  let rtcGen = 1, peerKey = null, myCtlHello = null, peerCtlHello = null, syncResolved = false;
 
   function emit(st, extra) {
     status = st;
@@ -100,9 +115,17 @@ export function mount(elementId) {
   }
   const localSlot = () => (typeof window.__bc_selected_slot === 'number' ? window.__bc_selected_slot : (serverSlot ?? 0)) & 1;
   const isHost = () => serverSlot === 0;
+  const isOfferer = () => serverSlot === 0;
+  const hasLiveGame = () => Boolean(session && begun && !booting && session.frame() > 0);
   const fire = (name, detail) => window.dispatchEvent(new CustomEvent(name, { detail }));
-  const paused = () => !!(S.isLocalInactive || (online && S.isPeerPaused));
+  const paused = () => !!(S.isLocalInactive || S.isWaitingRejoin || (online && S.isPeerPaused));
   window.__bc_is_game_paused = paused;
+  window.__bc_continue_solo = () => {
+    if (!S.isWaitingRejoin || !session) return;
+    S.isWaitingRejoin = false;
+    session.set_solo(true);
+    online = false; running = true; say(''); startLoop(); emit('playing'); fire('bc:pause_ui');
+  };
   // 3 while the "STAGE nn" selection screen is showing, else 0. Identified by three RAM bytes that only
   // hold these values on that screen (verified against title, stage-select and in-game states).
   window.__bc_phase = () => (session && session.peek(0x00) === 0xC0 && session.peek(0x0C) === 0x0E && session.peek(0x57) === 0x10 ? 3 : 0);
@@ -151,9 +174,25 @@ export function mount(elementId) {
   window.__bc_broadcast_start = (mode) => wsSend({ type: 'signal', data: { type: 'start_game', kind: 'start_game', mode } });
   window.__bc_flush_pending_signals = () => { if (window.__bc_slots_confirmed) onBegin(); };
 
+  function sendWsHello() {
+    wsSend({
+      type: 'signal',
+      data: {
+        type: 'hello',
+        instanceId,
+        rtcGen,
+        channelsOpen,
+        hasGame: hasLiveGame() || booting,
+        frame: session ? session.frame() : 0,
+        slot: localSlot(),
+      },
+    });
+  }
+
   function connectWs() {
-    if (stopped) return;
-    ws = new WebSocket(`${wsUrl}${wsUrl.includes('?') ? '&' : '?'}room=${encodeURIComponent(room)}`);
+    if (stopped || noRetry) return;
+    const sep = wsUrl.includes('?') ? '&' : '?';
+    ws = new WebSocket(`${wsUrl}${sep}room=${encodeURIComponent(room)}&session_id=${encodeURIComponent(tabSessionId)}`);
     S.ws = ws;
     ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch (_) { return; } onServerMsg(m); };
     ws.onopen = () => { wsDelay = 1500; };
@@ -165,29 +204,63 @@ export function mount(elementId) {
 
   function onServerMsg(m) {
     if (m.type === 'welcome') {
-      if (!pc) serverSlot = m.slot; // never change roles mid-game
-      if (channelsOpen) return;     // signaling reconnect while already connected peer-to-peer
+      if (!pc && !channelsOpen) serverSlot = m.slot; // keep SDP offerer consistent per connection
       S.localSlot = localSlot(); S.peerPresent = !!m.peer_present;
       fire('bc:peer_presence', { present: !!m.peer_present });
-      if (m.peer_present) { window.__bc_broadcast_slot(localSlot()); startPeerConnection(); }
-      if (!running && !booting) emit(begun ? status : 'waiting-for-peer');
+      if (m.peer_present) {
+        sendWsHello();
+        if (!channelsOpen) {
+          window.__bc_broadcast_slot(localSlot());
+          if (pc && (pc.connectionState === 'failed' || pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed')) {
+            rtcGen++;
+            teardownPeer();
+            sendWsHello();
+          }
+          startPeerConnection();
+        }
+      }
+      if (!channelsOpen && !running && !booting && !hasLiveGame()) emit(begun ? status : 'waiting-for-peer');
     } else if (m.type === 'peer_joined') {
-      if (channelsOpen) return;
       S.peerPresent = true; fire('bc:peer_presence', { present: true });
-      window.__bc_broadcast_slot(localSlot()); startPeerConnection();
+      sendWsHello();
+      // If channelsOpen is true, wait for the peer's hello to see if this is merely a WS reconnect
+      // or a fresh/restarting WebRTC instance (avoid tearing down a live working WebRTC link).
+      if (channelsOpen) return;
+      window.__bc_broadcast_slot(localSlot());
+      startPeerConnection();
     } else if (m.type === 'peer_left') {
       // If our direct link is alive the partner is still here (only their signaling socket dropped).
       if (channelsOpen) return;
-      peerGone('Your partner left the game.');
+      peerGone('Your partner left the game.', true);
     } else if (m.type === 'error') {
       if (m.code === 'room_full') {
-        if (pc || channelsOpen || running) return; // our own stale socket; the game is unaffected
+        if (pc || channelsOpen || running || hasLiveGame()) return; // our own stale socket; the game is unaffected
         say('This room already has two players.', true); noRetry = true; emit('failed');
-      }
-      else if (m.code !== 'preempted') console.warn('signal error', m);
+      } else if (m.code === 'reconnected') {
+        noRetry = true;
+        teardownPeer();
+        running = false; booting = false; online = false;
+        say('Session moved to another tab or reload.', true);
+        emit('failed');
+      } else if (m.code !== 'preempted') console.warn('signal error', m);
     } else if (m.type === 'signal' && m.data) {
       const d = m.data, k = d.type || d.kind;
-      if (k === 'slot_choice') { window.__bc_peer_selected_slot = d.slot; fire('bc:peer_slot_choice', { slot: d.slot }); }
+      if (k === 'hello') {
+        const incomingKey = `${d.instanceId}:${d.rtcGen || 1}`;
+        if (d.hasGame) fire('bc:peer_game_active', { hasGame: true, frame: d.frame || 0, slot: d.slot });
+        const needReset = (peerKey !== null && peerKey !== incomingKey) ||
+          (pc && !d.channelsOpen && (channelsOpen || pc.connectionState === 'failed' || pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed'));
+        if (needReset) {
+          teardownPeer();
+          peerKey = incomingKey;
+          startPeerConnection();
+          sendWsHello();
+        } else {
+          peerKey = incomingKey;
+          if (!pc && !channelsOpen && !stopped) startPeerConnection();
+        }
+      }
+      else if (k === 'slot_choice') { window.__bc_peer_selected_slot = d.slot; fire('bc:peer_slot_choice', { slot: d.slot }); }
       else if (k === 'mode_choice') fire('bc:peer_mode_choice', { mode: d.mode });
       else if (k === 'start_game') fire('bc:peer_start_game', { mode: d.mode });
       else if (d.kind === 'offer' || d.kind === 'answer' || d.kind === 'ice') handleRtcSignal(d);
@@ -212,53 +285,119 @@ export function mount(elementId) {
       channelsOpen = true; onChannelsOpen();
     };
     chControl.onopen = maybeOpen; chInput.onopen = maybeOpen;
-    chControl.onclose = () => { if (!stopped && channelsOpen) { channelsOpen = false; peerGone('The other player disconnected.'); } };
+    chControl.onclose = () => { if (!stopped && channelsOpen) { channelsOpen = false; peerGone('The other player disconnected.', false); } };
     pc.onicecandidate = (ev) => { if (ev.candidate) wsSend({ type: 'signal', data: { kind: 'ice', candidate: ev.candidate.candidate, sdpMid: ev.candidate.sdpMid, sdpMLineIndex: ev.candidate.sdpMLineIndex } }); };
-    let discTimer = 0;
     pc.oniceconnectionstatechange = () => {
       const s = pc?.iceConnectionState;
       if (s === 'disconnected') {
-        clearTimeout(discTimer); clearTimeout(softTimer);
-        softTimer = setTimeout(() => { if (running) { unstableShown = true; say('Connection unstable… trying to recover'); } }, 2500);
-        discTimer = setTimeout(() => { if (pc?.iceConnectionState !== 'connected' && pc?.iceConnectionState !== 'completed') peerGone('Lost contact with the other player.'); }, peerTimeoutMs);
-      } else if (s === 'failed') { try { pc.restartIce(); } catch (_) {} }
-      else { clearTimeout(discTimer); clearTimeout(softTimer); if (unstableShown) { unstableShown = false; say(''); } }
+        clearTimeout(discTimer); clearTimeout(softTimer); clearTimeout(iceFailTimer);
+        softTimer = setTimeout(() => { if (running && !S.isWaitingRejoin) { unstableShown = true; say('Connection unstable… trying to recover'); } }, 2500);
+        discTimer = setTimeout(() => {
+          if (pc && pc.iceConnectionState !== 'connected' && pc.iceConnectionState !== 'completed') {
+            peerGone('Lost contact with the other player.', false);
+          }
+        }, peerTimeoutMs);
+      } else if (s === 'failed') {
+        clearTimeout(iceFailTimer);
+        if (isOfferer() && ws?.readyState === 1) {
+          try { pc.restartIce(); makeOffer({ iceRestart: true }); } catch (_) {}
+        }
+        iceFailTimer = setTimeout(() => {
+          if (stopped || !pc) return;
+          if (pc.iceConnectionState !== 'connected' && pc.iceConnectionState !== 'completed') {
+            if (S.peerPresent && ws?.readyState === 1) {
+              rtcGen++;
+              teardownPeer();
+              startPeerConnection();
+              sendWsHello();
+            } else {
+              peerGone('Lost contact with the other player.', false);
+            }
+          }
+        }, 4000);
+      } else {
+        clearTimeout(discTimer); clearTimeout(softTimer); clearTimeout(iceFailTimer);
+        if (unstableShown) { unstableShown = false; say(''); }
+      }
     };
-    if (!begun) emit('negotiating');
-    if (isHost()) makeOffer();
+    if (!begun && !hasLiveGame()) emit('negotiating');
+    if (isOfferer()) makeOffer();
     for (const d of pendingSignals.splice(0)) handleRtcSignal(d);
   }
-  async function makeOffer() {
-    try { const o = await pc.createOffer(); await pc.setLocalDescription(o); wsSend({ type: 'signal', data: { kind: 'offer', sdp: pc.localDescription.sdp } }); }
-    catch (e) { console.warn('offer failed', e); }
+  async function makeOffer(offerOpts) {
+    const curPc = pc;
+    try {
+      const o = await curPc.createOffer(offerOpts);
+      if (pc !== curPc || stopped) return;
+      await curPc.setLocalDescription(o);
+      if (pc !== curPc || stopped) return;
+      wsSend({ type: 'signal', data: { kind: 'offer', sdp: curPc.localDescription.sdp } });
+    } catch (e) { console.warn('offer failed', e); }
   }
   async function handleRtcSignal(d) {
     if (!pc) { pendingSignals.push(d); return; }
+    const curPc = pc;
     try {
-      if (d.kind === 'offer' && !isHost()) {
-        await pc.setRemoteDescription({ type: 'offer', sdp: d.sdp }); remoteDescSet = true;
-        const a = await pc.createAnswer(); await pc.setLocalDescription(a);
-        wsSend({ type: 'signal', data: { kind: 'answer', sdp: pc.localDescription.sdp } });
-        for (const c of pendingIce.splice(0)) await pc.addIceCandidate(c).catch(() => {});
-      } else if (d.kind === 'answer' && isHost()) {
-        await pc.setRemoteDescription({ type: 'answer', sdp: d.sdp }); remoteDescSet = true;
-        for (const c of pendingIce.splice(0)) await pc.addIceCandidate(c).catch(() => {});
+      if (d.kind === 'offer' && !isOfferer()) {
+        remoteDescSet = false;
+        await curPc.setRemoteDescription({ type: 'offer', sdp: d.sdp });
+        if (pc !== curPc || stopped) return;
+        remoteDescSet = true;
+        const a = await curPc.createAnswer();
+        if (pc !== curPc || stopped) return;
+        await curPc.setLocalDescription(a);
+        if (pc !== curPc || stopped) return;
+        wsSend({ type: 'signal', data: { kind: 'answer', sdp: curPc.localDescription.sdp } });
+        for (const c of pendingIce.splice(0)) await curPc.addIceCandidate(c).catch(() => {});
+      } else if (d.kind === 'answer' && isOfferer()) {
+        await curPc.setRemoteDescription({ type: 'answer', sdp: d.sdp });
+        if (pc !== curPc || stopped) return;
+        remoteDescSet = true;
+        for (const c of pendingIce.splice(0)) await curPc.addIceCandidate(c).catch(() => {});
       } else if (d.kind === 'ice') {
         const c = { candidate: d.candidate, sdpMid: d.sdpMid, sdpMLineIndex: d.sdpMLineIndex };
-        if (remoteDescSet) await pc.addIceCandidate(c).catch(() => {}); else pendingIce.push(c);
+        if (remoteDescSet) await curPc.addIceCandidate(c).catch(() => {}); else pendingIce.push(c);
       }
     } catch (e) { console.warn('rtc signal error', e); }
   }
-  function peerGone(msg) {
+  function peerGone(msg, wsLeft) {
+    rtcGen++;
+    peerKey = null;
+    if (wsLeft) {
+      S.peerPresent = false; window.__bc_peer_selected_slot = null;
+      fire('bc:peer_presence', { present: false }); fire('bc:peer_slot_choice', { slot: null });
+    }
+    teardownPeer();
+    if (hasLiveGame() || booting) {
+      // Keep the active game intact so the partner can rejoin right where we left off.
+      online = false;
+      S.isWaitingRejoin = true;
+      session?.set_solo(true);
+      emit('waiting-for-rejoin');
+      fire('bc:pause_ui');
+      if (!wsLeft && S.peerPresent && ws?.readyState === 1) {
+        reconnectTimer = setTimeout(() => {
+          if (!stopped && !pc && S.peerPresent && ws?.readyState === 1) {
+            startPeerConnection();
+            sendWsHello();
+          }
+        }, 500);
+      }
+      return;
+    }
     S.peerPresent = false; window.__bc_peer_selected_slot = null; window.__bc_slots_confirmed = false;
     fire('bc:peer_presence', { present: false }); fire('bc:peer_slot_choice', { slot: null });
-    teardownPeer(); booting = false; begun = false; running = false; online = false;
+    booting = false; begun = false; running = false; online = false;
     say(msg || 'Your partner left the game.'); emit('peer-left');
   }
   function teardownPeer() {
-    clearTimeout(softTimer);
+    clearTimeout(softTimer); clearTimeout(discTimer); clearTimeout(iceFailTimer); clearTimeout(reconnectTimer);
+    if (unstableShown) { unstableShown = false; say(''); }
     for (const ch of [chControl, chInput, chPause]) if (ch) { ch.onclose = null; ch.onopen = null; ch.onmessage = null; }
-    channelsOpen = false; clearInterval(pingTimer); joinSent = false;
+    channelsOpen = false; clearInterval(pingTimer);
+    syncResolved = false; myCtlHello = null; peerCtlHello = null; rxState = null;
+    remoteDescSet = false; pendingIce = [];
+    S.isPeerPaused = false;
     try { chControl?.close(); chInput?.close(); chPause?.close(); pc?.close(); } catch (_) {}
     pc = chControl = chInput = chPause = null; S.pauseChannel = null; pendingSignals = []; resyncPending = 0;
   }
@@ -281,6 +420,16 @@ export function mount(elementId) {
       const sent = new DataView(body.buffer, body.byteOffset, 8).getFloat64(0, true);
       const sample = nowMs() - sent; rttMs = rttMs * 0.7 + sample * 0.3; session?.set_rtt_ms(rttMs);
       session?.set_max_pred(Math.max(8, Math.min(18, Math.ceil(rttMs / FRAME_MS) + 4)));
+    } else if (t === T_HELLO && body.length >= 8) {
+      const dv = new DataView(body.buffer, body.byteOffset, 8);
+      peerCtlHello = {
+        hasGame: body[0] === 1,
+        tankSlot: body[1] & 1,
+        serverSlot: body[2] & 1,
+        begun: body[3] === 1,
+        frame: dv.getUint32(4, true),
+      };
+      maybeReconcile();
     } else if (t === T_HASH) {
       if (!session || !online) return;
       const bad = session.check_hash_report(body);
@@ -310,12 +459,18 @@ export function mount(elementId) {
   function adoptState(r) {
     try {
       if (r.keep) { session.import_state(r.buf, true); resyncPending = 0; return; }
-      // Joining a game that is already in progress on the host.
+      // Joining or rejoining a game that is already in progress on the partner.
+      booting = false;
+      S.isWaitingRejoin = false;
+      S.isPeerPaused = false;
       window.__bc_selected_slot = 1 - r.hostSlot;
       session.set_local_slot(localSlot()); session.set_input_delay(currentDelay());
       session.import_state(r.buf, false); session.set_solo(false);
       session.set_rtt_ms(rttMs);
-      fire('bc:peer_start_game', { inProgress: true }); begun = true; running = true; online = true; startLoop(); say(''); emit('playing');
+      begun = true; running = true; online = true; audioCursor = 0; draw(); startLoop(); say('');
+      emit('playing');
+      fire('bc:pause_ui');
+      fire('bc:peer_start_game', { inProgress: true, slot: localSlot(), mode: '2p' });
     } catch (e) { console.warn('state import failed', e); emit('failed'); }
   }
 
@@ -339,9 +494,20 @@ export function mount(elementId) {
       for (let i = 0; i < 25 && n < INTRO_FRAMES; i++, n++) session.tick();
       if (n < INTRO_FRAMES) { setTimeout(slice, 0); return; }
       booting = false;
-      if (!solo) { session.set_input_delay(currentDelay()); session.set_rtt_ms(rttMs); session.go_online(); }
-      online = !solo; running = true; audioCursor = 0; draw(); say(''); startLoop(); emit('playing');
-      host.dispatchEvent(new CustomEvent('bcoop:started', { detail: { online: !solo, slot: localSlot() } }));
+      if (!solo && channelsOpen) {
+        session.set_input_delay(currentDelay()); session.set_rtt_ms(rttMs); session.go_online();
+        online = true;
+      } else if (!solo) {
+        // Partner disconnected during the short intro boot; hold paused until they rejoin.
+        online = false; S.isWaitingRejoin = true;
+      } else {
+        online = false;
+      }
+      running = true; audioCursor = 0; draw(); say(''); startLoop();
+      emit(S.isWaitingRejoin ? 'waiting-for-rejoin' : 'playing');
+      fire('bc:pause_ui');
+      host.dispatchEvent(new CustomEvent('bcoop:started', { detail: { online, slot: localSlot() } }));
+      if (channelsOpen && !myCtlHello) sendCtlHello();
     };
     setTimeout(slice, 0);
   }
@@ -353,26 +519,66 @@ export function mount(elementId) {
     if (!session || (begun && (running || booting))) return;
     begun = true;
     if (channelsOpen) {
-      if (isHost()) beginOnline(true);
-      else { say('Syncing with your partner…'); emit('syncing'); } // wait for the host's start message
+      if (isOfferer()) beginOnline(true);
+      else { say('Syncing with your partner…'); emit('syncing'); } // wait for the offerer's start message
     } else if (S.peerPresent) {
       say('Connecting to your partner…'); emit('negotiating');   // channels still opening; onChannelsOpen continues
     } else {
       bootGame(true);
     }
   }
+  function sendCtlHello() {
+    if (!channelsOpen || !chControl || chControl.readyState !== 'open') return;
+    const b = new Uint8Array(8);
+    const dv = new DataView(b.buffer);
+    b[0] = hasLiveGame() ? 1 : 0;
+    b[1] = localSlot() & 1;
+    b[2] = (serverSlot ?? 0) & 1;
+    b[3] = begun ? 1 : 0;
+    dv.setUint32(4, session ? session.frame() : 0, true);
+    myCtlHello = { hasGame: b[0] === 1, tankSlot: b[1], serverSlot: b[2], begun: b[3] === 1, frame: dv.getUint32(4, true) };
+    sendCtl(T_HELLO, b);
+    maybeReconcile();
+  }
+  function maybeReconcile() {
+    if (syncResolved || !channelsOpen || !myCtlHello || !peerCtlHello) return;
+    syncResolved = true;
+    const mine = myCtlHello, theirs = peerCtlHello;
+
+    if (!mine.hasGame && !theirs.hasGame) {
+      if (begun && isOfferer()) {
+        setTimeout(() => { if (channelsOpen && begun && !hasLiveGame() && myCtlHello === mine) beginOnline(true); }, 150);
+      }
+      return;
+    }
+
+    const iSendState = (mine.hasGame && !theirs.hasGame) ||
+      (mine.hasGame && theirs.hasGame && (mine.frame > theirs.frame || (mine.frame === theirs.frame && mine.serverSlot === 0)));
+
+    if (iSendState) {
+      setTimeout(() => {
+        if (!channelsOpen || !session || myCtlHello !== mine) return;
+        ensureSession();
+        session.set_input_delay(currentDelay());
+        const st = session.export_current();
+        session.go_online();
+        online = true; running = true; S.isWaitingRejoin = false; S.isPeerPaused = false;
+        sendState(st, false);
+        say(''); startLoop(); emit('playing'); fire('bc:pause_ui');
+        fire('bc:peer_start_game', { inProgress: true, rejoined: true, slot: localSlot(), mode: '2p' });
+      }, 80);
+    } else {
+      booting = false;
+      say('Rejoining game…'); emit('syncing');
+    }
+  }
   function onChannelsOpen() {
     pingTimer = setInterval(() => { const b = new Uint8Array(8); new DataView(b.buffer).setFloat64(0, nowMs(), true); sendCtl(T_PING, b); }, 500);
     const b = new Uint8Array(8); new DataView(b.buffer).setFloat64(0, nowMs(), true); sendCtl(T_PING, b);
-    if (!isHost()) return;
-    if (running && !online && session.frame() > 120 && !joinSent) {
-      // A friend arrived while we were already playing alone: hand them the live game.
-      joinSent = true; ensureSession();
-      const st = session.export_current(); session.go_online(); online = true;
-      sendState(st, false); emit('playing');
-    } else if (begun) {
-      setTimeout(() => { if (channelsOpen && begun) beginOnline(true); }, 150); // let a few RTT samples land first
+    if (S.isLocalInactive && chPause && chPause.readyState === 'open') {
+      try { chPause.send(JSON.stringify({ type: 'pause', slot: localSlot() })); } catch (_) {}
     }
+    if (!booting) sendCtlHello();
   }
 
   // ---------- main loop ----------
