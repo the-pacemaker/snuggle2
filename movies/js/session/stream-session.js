@@ -89,6 +89,9 @@ export class StreamSession {
     this._hostHiddenSince = 0;
     this._cleanedUp = false;
     this._lateAnchorApplied = false;
+    this._attachingStream = false;
+    this._viewerBlobUrl = null;
+    this._lastPlaybackError = null;
     this._boundCleanups = [];
 
     this._bindVideoAndVisibility();
@@ -149,7 +152,10 @@ export class StreamSession {
     });
 
     on(v, 'error', () => {
+      if (this._attachingStream || !v.getAttribute('src')) return;
       if (this._state.role === 'viewer' && (this._state.phase === PHASES.PREPARING || this._state.phase === PHASES.PLAYING)) {
+        const err = v.error;
+        this._lastPlaybackError = err ? { code: err.code, message: err.message || '' } : { code: 0, message: 'unknown' };
         this.sendWS({ type: 'mv_unplayable', streamId: this._sessionId });
         this._fail(ERRORS.UNPLAYABLE_FOR_VIEWER, true);
       }
@@ -437,7 +443,14 @@ export class StreamSession {
     try {
       this._playbackSource = new PlaybackSource({
         sessionId: this._sessionId,
-        onNeedChunk: (chunk) => {
+        onNeedChunk: async (chunk) => {
+          if (this._chunkStore && this._chunkStore.has(chunk)) {
+            const bytes = await this._chunkStore.readChunk(chunk);
+            if (bytes && this._playbackSource && !this._chunkStore.closed) {
+              this._playbackSource.notifyChunkReady(chunk, bytes);
+              return;
+            }
+          }
           if (this._prefetcher) this._prefetcher.requestUrgent(chunk);
         },
         onCursor: (byteOffset) => {
@@ -694,7 +707,67 @@ export class StreamSession {
     });
 
     let streamAttached = false;
+    let waitingBlobFallback = false;
+
+    const finishViewerMetaReady = () => {
+      if (this._syncGate) {
+        this._syncGate.updateLocalState({
+          durationSec: this._video.duration || msg.durationSec,
+          readyAheadSec: this._prefetcher.readyAheadSec(),
+          videoReady: true,
+        });
+      }
+    };
+
+    const tryBlobFallback = async () => {
+      if (!this._chunkStore || this._chunkStore.closed) return false;
+      let canFit = msg.size <= 350 * 1024 * 1024;
+      try {
+        const est = await this._chunkStore.storage.estimate();
+        const avail = Math.max(0, (est.quota || 0) - (est.usage || 0));
+        if (avail > msg.size * 1.1) canFit = true;
+      } catch (_) {}
+      if (!canFit) return false;
+
+      if (this._chunkStore.presentCount < this._chunkStore.totalChunks) {
+        waitingBlobFallback = true;
+        this._chunkStore.effectiveTargetSec = Math.max(CONFIG.BUFFER_TARGET_SEC, (msg.durationSec || 7200) + 60);
+        if (this._prefetcher) this._prefetcher.pump();
+        return null; // Still downloading remaining chunks
+      }
+      waitingBlobFallback = false;
+      const mime = (!msg.mime || msg.mime === 'video/x-m4v') ? 'video/mp4' : msg.mime;
+      const blob = await this._chunkStore.assemblePlayableBlob(mime);
+      if (!blob || !this._sessionId) return false;
+      if (this._viewerBlobUrl) {
+        try { URL.revokeObjectURL(this._viewerBlobUrl); } catch (_) {}
+      }
+      this._viewerBlobUrl = URL.createObjectURL(blob);
+      this._video.src = this._viewerBlobUrl;
+      this._video.load();
+      return await this._waitForVideoMeta(this._video);
+    };
+
     const maybeAttachStream = async () => {
+      if (waitingBlobFallback) {
+        if (this._attachingStream) return;
+        if (this._chunkStore && this._chunkStore.presentCount >= this._chunkStore.totalChunks) {
+          this._attachingStream = true;
+          try {
+            const ok = await tryBlobFallback();
+            if (ok === true) {
+              finishViewerMetaReady();
+            } else if (ok === false) {
+              this.sendWS({ type: 'mv_unplayable', streamId: this._sessionId });
+              this._fail(ERRORS.UNPLAYABLE_FOR_VIEWER, true);
+            }
+          } finally {
+            this._attachingStream = false;
+          }
+        }
+        return;
+      }
+
       if (streamAttached || !this._chunkStore || !this._playbackSource) return;
       const total = this._chunkStore.totalChunks;
       const headReady = this._chunkStore.has(0) && (total < 2 || this._chunkStore.has(1));
@@ -702,30 +775,65 @@ export class StreamSession {
       if (!headReady || !tailReady) return;
 
       streamAttached = true;
+      this._attachingStream = true;
       try {
-        const streamUrl = await this._playbackSource.activate({
+        const meta = {
           id: this._sessionId,
           size: msg.size,
-          mime: msg.mime || 'video/mp4',
+          mime: (!msg.mime || msg.mime === 'video/x-m4v') ? 'video/mp4' : msg.mime,
           chunkBytes: msg.chunkBytes || CONFIG.CHUNK_BYTES,
-        });
-        this._video.src = streamUrl;
-        this._video.load();
-        const metaOk = await this._waitForVideoMeta(this._video);
+        };
+        const streamUrl = await this._playbackSource.activate(meta, this._chunkStore.getCachedChunkEntries());
+        let metaOk = false;
+
+        if (this._playbackSource.swVerified) {
+          this._video.src = streamUrl;
+          this._video.load();
+          metaOk = await this._waitForVideoMeta(this._video);
+
+          // Single clean retry if transient SW/range glitch occurred during initial probe
+          if (!metaOk && this._state.phase === PHASES.PREPARING && this._sessionId) {
+            await new Promise((r) => setTimeout(r, 250));
+            if (this._playbackSource && this._chunkStore && !this._chunkStore.closed) {
+              const retryUrl = await this._playbackSource.activate(meta, this._chunkStore.getCachedChunkEntries());
+              this._video.src = `${retryUrl}&r=1`;
+              this._video.load();
+              metaOk = await this._waitForVideoMeta(this._video);
+            }
+          }
+        } else {
+          // Even if HEAD probe failed, try SW URL once before fallback if file is large
+          this._video.src = streamUrl;
+          this._video.load();
+          metaOk = await this._waitForVideoMeta(this._video);
+        }
+
+        if (!metaOk && this._state.phase === PHASES.PREPARING) {
+          const err = this._video.error;
+          this._lastPlaybackError = {
+            code: err ? err.code : 0,
+            message: err ? (err.message || '') : 'timeout_or_no_video',
+            swVerified: Boolean(this._playbackSource && this._playbackSource.swVerified),
+            hasController: typeof navigator !== 'undefined' && Boolean(navigator.serviceWorker && navigator.serviceWorker.controller),
+          };
+          const fb = await tryBlobFallback();
+          if (fb === true) {
+            metaOk = true;
+          } else if (fb === null) {
+            return; // wait for remaining chunks -> onChunkStored re-triggers maybeAttachStream
+          }
+        }
+
         if (!metaOk) {
           this.sendWS({ type: 'mv_unplayable', streamId: this._sessionId });
           this._fail(ERRORS.UNPLAYABLE_FOR_VIEWER, true);
           return;
         }
-        if (this._syncGate) {
-          this._syncGate.updateLocalState({
-            durationSec: this._video.duration || msg.durationSec,
-            readyAheadSec: this._prefetcher.readyAheadSec(),
-            videoReady: true,
-          });
-        }
+        finishViewerMetaReady();
       } catch (_) {
         this._fail(ERRORS.BROWSER_UNSUPPORTED, true);
+      } finally {
+        this._attachingStream = false;
       }
     };
 
@@ -751,18 +859,37 @@ export class StreamSession {
         return;
       }
       let settled = false;
+      let noDimTimer = null;
       const done = (ok) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        clearTimeout(noDimTimer);
         video.removeEventListener('loadedmetadata', onMeta);
+        video.removeEventListener('loadeddata', onDimReady);
+        video.removeEventListener('resize', onDimReady);
+        video.removeEventListener('canplay', onDimReady);
         video.removeEventListener('error', onErr);
         resolve(ok);
       };
-      const onMeta = () => done(video.videoWidth > 0 || video.videoHeight > 0);
+      const onDimReady = () => {
+        if (video.videoWidth > 0 || video.videoHeight > 0) done(true);
+      };
+      const onMeta = () => {
+        if (video.videoWidth > 0 || video.videoHeight > 0) {
+          done(true);
+          return;
+        }
+        // Some Android/tablet decoders populate videoWidth/Height only on loadeddata/resize
+        clearTimeout(noDimTimer);
+        noDimTimer = setTimeout(() => done(video.videoWidth > 0 || video.videoHeight > 0), 3000);
+      };
       const onErr = () => done(false);
       const timer = setTimeout(() => done(false), 20000);
       video.addEventListener('loadedmetadata', onMeta);
+      video.addEventListener('loadeddata', onDimReady);
+      video.addEventListener('resize', onDimReady);
+      video.addEventListener('canplay', onDimReady);
       video.addEventListener('error', onErr);
     });
   }
@@ -934,6 +1061,8 @@ export class StreamSession {
       } : null,
       prefetchInFlight: this._prefetcher ? this._prefetcher.inFlight.size : 0,
       hostServedChunks: this._fileServer ? this._fileServer.servedChunks : 0,
+      swVerified: this._playbackSource ? this._playbackSource.swVerified : null,
+      lastPlaybackError: this._lastPlaybackError,
     };
   }
 
@@ -1001,6 +1130,11 @@ export class StreamSession {
       try { URL.revokeObjectURL(this._hostBlobUrl); } catch (_) {}
       this._hostBlobUrl = null;
     }
+    if (this._viewerBlobUrl) {
+      try { URL.revokeObjectURL(this._viewerBlobUrl); } catch (_) {}
+      this._viewerBlobUrl = null;
+    }
+    this._attachingStream = false;
     try {
       this._video.pause();
       this._video.removeAttribute('src');

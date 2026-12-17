@@ -45,7 +45,9 @@ export class Prefetcher {
     }
 
     this.evictTimer = setInterval(() => {
-      if (!this.stopped) this.store.evictBehind(this.cursorByte);
+      if (!this.stopped && this.store.effectiveTargetSec <= CONFIG.BUFFER_TARGET_SEC) {
+        this.store.evictBehind(this.cursorByte);
+      }
     }, 10000);
 
     this.pump();
@@ -68,14 +70,22 @@ export class Prefetcher {
     this.reanchor(targetByte);
   }
 
+  _isTailProbeChunk(chunk) {
+    const total = this.store.totalChunks;
+    const tailWindow = Math.max(2, Math.min(8, Math.floor((2 * 1024 * 1024) / this.store.chunkBytes)));
+    return !this.awaitingSeekCursor &&
+      total > 4 &&
+      chunk >= total - tailWindow &&
+      this.cursorChunk < Math.min(4, Math.floor(total / 3));
+  }
+
   onPlaybackCursor(byteOffset) {
     if (this.stopped || !Number.isFinite(byteOffset)) return;
     const clamped = Math.max(0, Math.min(this.store.sizeBytes - 1, byteOffset));
     const newChunk = Math.floor(clamped / this.store.chunkBytes);
-    const total = this.store.totalChunks;
 
     // Ignore trailing moov probe near the end of the file when playback hasn't jumped there intentionally
-    const isTailProbe = !this.awaitingSeekCursor && total > 4 && newChunk >= total - 2 && this.cursorChunk < 2;
+    const isTailProbe = this._isTailProbeChunk(newChunk);
     if (!isTailProbe) {
       if (this.awaitingSeekCursor || Math.abs(newChunk - this.cursorChunk) > 3) {
         this.awaitingSeekCursor = false;
@@ -107,14 +117,17 @@ export class Prefetcher {
 
   requestUrgent(chunk) {
     if (this.stopped || chunk < 0 || chunk >= this.store.totalChunks) return;
-    const total = this.store.totalChunks;
-    const isTailProbe = !this.awaitingSeekCursor && total > 4 && chunk >= total - 2 && this.cursorChunk < 2;
+    const isTailProbe = this._isTailProbeChunk(chunk);
     if (!isTailProbe && (this.awaitingSeekCursor || Math.abs(chunk - this.cursorChunk) > 4)) {
       this.awaitingSeekCursor = false;
       this.reanchor(chunk * this.store.chunkBytes);
     }
-    if (this.store.has(chunk)) return;
-    this.requestChunk(chunk, true);
+    if (!this.store.has(chunk)) {
+      this.requestChunk(chunk, true);
+    }
+    if (chunk + 1 < this.store.totalChunks && !this.store.has(chunk + 1)) {
+      this.requestChunk(chunk + 1, false);
+    }
   }
 
   requestChunk(chunk, urgent) {

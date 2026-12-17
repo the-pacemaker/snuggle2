@@ -367,6 +367,11 @@ test('Prefetcher prioritizes head/tail, drops to quiet concurrency at 60s, and c
   assert.ok(prefetcher.readyAheadSec() >= CONFIG.QUIET_AFTER_SEC);
 
   sentCtl.length = 0;
+  // Tail probe within 2 MiB of EOF (e.g. MP4 moov atom) must not cancel head buffering
+  prefetcher.onPlaybackCursor(16 * CONFIG.CHUNK_BYTES);
+  assert.equal(sentCtl.some((m) => m.t === 'cancel'), false, 'Tail probe must not cancel head prefetch');
+
+  sentCtl.length = 0;
   prefetcher.onPlaybackCursor(10 * CONFIG.CHUNK_BYTES);
   assert.equal(sentCtl[0].t, 'cancel');
   assert.ok(sentCtl.some((m) => m.t === 'get' && m.chunk === 10));
@@ -377,6 +382,36 @@ test('Prefetcher prioritizes head/tail, drops to quiet concurrency at 60s, and c
   assert.equal(fatal, ERRORS.CONNECTION_LOST);
 
   prefetcher.stop();
+  await store.wipe();
+});
+
+test('ChunkStore rejects incomplete 0-byte OPFS chunks and assembles complete fallback Blob', async () => {
+  const storage = createMemoryStorageAdapter(10 * 1024 * 1024);
+  const store = new ChunkStore({
+    sessionId: 'blob_fb_test',
+    transferId: 77,
+    sizeBytes: CONFIG.CHUNK_BYTES + 123,
+    durationSec: 20,
+    storage,
+  });
+  await store.init();
+
+  // Simulate open createWritable() 0-byte file in OPFS before flush
+  const zeroFh = await store.chunksDir.getFileHandle('0', { create: true });
+  const w = await zeroFh.createWritable();
+  await w.close();
+  store.presence[0] = 1;
+  assert.equal(await store.readChunk(0), null, '0-byte chunk must be rejected as incomplete');
+
+  const c0 = new Uint8Array(CONFIG.CHUNK_BYTES).fill(7);
+  const c1 = new Uint8Array(123).fill(9);
+  await store.writeChunk(0, c0);
+  await store.writeChunk(1, c1);
+
+  const blob = await store.assemblePlayableBlob('video/mp4');
+  assert.ok(blob);
+  assert.equal(blob.type, 'video/mp4');
+  assert.equal(blob.size, CONFIG.CHUNK_BYTES + 123);
   await store.wipe();
 });
 

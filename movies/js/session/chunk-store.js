@@ -183,6 +183,7 @@ export class ChunkStore {
     this.sessionDir = null;
     this.chunksDir = null;
     this.assemblies = new Map(); // chunk -> { buf, receivedFrames, frameCount, expectedCrc, receivedBytes }
+    this.pinnedChunks = new Map(); // head/tail chunks kept pinned in RAM for instant probes
     this.hotChunks = new Map();  // chunk -> Uint8Array (bounded RAM fast-path)
     this._pendingWrites = new Set();
     this.waiters = new Map();    // chunk -> Set<{ resolve, reject }>
@@ -373,12 +374,27 @@ export class ChunkStore {
   }
 
   _cacheHotChunk(chunk, bytes) {
+    if (chunk < 4 || chunk >= Math.max(0, this.totalChunks - 4)) {
+      this.pinnedChunks.set(chunk, bytes);
+      return;
+    }
     if (this.hotChunks.has(chunk)) this.hotChunks.delete(chunk);
     this.hotChunks.set(chunk, bytes);
     while (this.hotChunks.size > 32) {
       const oldest = this.hotChunks.keys().next().value;
       this.hotChunks.delete(oldest);
     }
+  }
+
+  getCachedChunkEntries() {
+    const out = [];
+    for (const [chunk, bytes] of this.pinnedChunks.entries()) {
+      out.push({ chunk, bytes });
+    }
+    for (const [chunk, bytes] of this.hotChunks.entries()) {
+      if (!this.pinnedChunks.has(chunk)) out.push({ chunk, bytes });
+    }
+    return out;
   }
 
   _markChunkReady(chunk, bytes) {
@@ -408,12 +424,16 @@ export class ChunkStore {
 
   async readChunk(chunk) {
     if (!this.has(chunk)) return null;
+    const pinned = this.pinnedChunks.get(chunk);
+    if (pinned) return pinned;
     const cached = this.hotChunks.get(chunk);
     if (cached) return cached;
     if (!this.chunksDir) return null;
     try {
       const fh = await this.chunksDir.getFileHandle(String(chunk));
       const file = await fh.getFile();
+      const exp = this.expectedChunkSize(chunk);
+      if (!file || (exp > 0 && file.size !== exp)) return null;
       return new Uint8Array(await file.arrayBuffer());
     } catch (_) {
       return null;
@@ -469,9 +489,40 @@ export class ChunkStore {
     return evicted;
   }
 
+  async assemblePlayableBlob(mime = 'video/mp4') {
+    if (this.closed) return null;
+    if (this._pendingWrites.size > 0) {
+      await Promise.allSettled(Array.from(this._pendingWrites));
+    }
+    const parts = [];
+    for (let c = 0; c < this.totalChunks; c++) {
+      if (!this.has(c)) return null;
+      const exp = this.expectedChunkSize(c);
+      let part = null;
+      if (this.chunksDir) {
+        try {
+          const fh = await this.chunksDir.getFileHandle(String(c));
+          const file = await fh.getFile();
+          if (file && file.size === exp) {
+            part = (typeof Blob !== 'undefined' && file instanceof Blob)
+              ? file
+              : await file.arrayBuffer();
+          }
+        } catch (_) {}
+      }
+      if (!part) {
+        part = this.pinnedChunks.get(c) || this.hotChunks.get(c) || null;
+      }
+      if (!part) return null;
+      parts.push(part);
+    }
+    return new Blob(parts, { type: mime || 'video/mp4' });
+  }
+
   async wipe() {
     this.closed = true;
     this.assemblies.clear();
+    this.pinnedChunks.clear();
     this.hotChunks.clear();
     for (const [, set] of this.waiters) {
       for (const w of set) w.reject(new Error('Store wiped'));

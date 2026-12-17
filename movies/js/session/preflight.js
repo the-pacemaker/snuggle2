@@ -115,10 +115,13 @@ export async function runPreflight(file) {
 }
 
 function inferVideoMime(file) {
-  if (file.type && /^video\//i.test(file.type)) return file.type;
   const name = (file.name || '').toLowerCase();
   if (name.endsWith('.webm')) return 'video/webm';
   if (name.endsWith('.mov')) return 'video/quicktime';
+  if (name.endsWith('.mp4') || name.endsWith('.m4v')) return 'video/mp4';
+  const rawType = String(file.type || '').toLowerCase().trim();
+  if (rawType === 'video/x-m4v' || rawType === 'video/mp4v-es') return 'video/mp4';
+  if (/^video\//i.test(rawType)) return rawType;
   return 'video/mp4';
 }
 

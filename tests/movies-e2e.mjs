@@ -101,6 +101,8 @@ async function run() {
     const viewerErrors = [];
     hostPage.on('pageerror', (e) => hostErrors.push(e.message));
     viewerPage.on('pageerror', (e) => viewerErrors.push(e.message));
+    hostPage.on('console', (m) => { if (m.type() === 'error') hostErrors.push(m.text()); });
+    viewerPage.on('console', (m) => { if (m.type() === 'error') viewerErrors.push(m.text()); });
 
     await hostPage.goto(`${baseUrl}/movies/?code=E2E777`, { waitUntil: 'networkidle0' });
     await viewerPage.goto(`${baseUrl}/movies/?code=E2E777`, { waitUntil: 'networkidle0' });
@@ -196,15 +198,31 @@ async function run() {
       btn.click();
     });
 
-    await hostFrame.waitForFunction(() => {
-      const v = document.querySelector('#gesture-player video');
-      return v && !v.paused && document.querySelector('#mv-player-section:not([hidden])');
-    }, { timeout: 20000 });
+    try {
+      await hostFrame.waitForFunction(() => {
+        const v = document.querySelector('#gesture-player video');
+        return v && !v.paused && document.querySelector('#mv-player-section:not([hidden])');
+      }, { timeout: 20000 });
 
-    await viewerFrame.waitForFunction(() => {
-      const v = document.querySelector('#gesture-player video');
-      return v && !v.paused && document.querySelector('#mv-player-section:not([hidden])');
-    }, { timeout: 20000 });
+      await viewerFrame.waitForFunction(() => {
+        const v = document.querySelector('#gesture-player video');
+        return v && !v.paused && document.querySelector('#mv-player-section:not([hidden])');
+      }, { timeout: 20000 });
+    } catch (waitErr) {
+      const dump = async (f) => f.evaluate(async () => {
+        const v = document.querySelector('#gesture-player video');
+        const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration('/movies/') : null;
+        return {
+          cardText: document.getElementById('mv-stream-card')?.innerText,
+          playerHidden: document.getElementById('mv-player-section')?.hidden,
+          hasController: Boolean(navigator.serviceWorker && navigator.serviceWorker.controller),
+          swState: reg && reg.active ? reg.active.state : null,
+          videoState: v ? { paused: v.paused, readyState: v.readyState, duration: v.duration, videoWidth: v.videoWidth, src: v.currentSrc || v.src, error: v.error ? { code: v.error.code, msg: v.error.message } : null } : null,
+        };
+      }).catch((e) => ({ evalError: e.message }));
+      console.error('E2E DUMP:', JSON.stringify({ host: await dump(hostFrame), viewer: await dump(viewerFrame), hostErrors, viewerErrors }, null, 2));
+      throw waitErr;
+    }
 
     // Verify viewer video actually has valid dimensions & Service Worker active!
     const viewerPlayback = await viewerFrame.evaluate(async () => {

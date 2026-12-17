@@ -10,6 +10,7 @@ import {
   checkStreamSupport,
   createStreamSession,
   createFakeSession,
+  ensureServiceWorkerReady,
 } from './session/index.js';
 import { StreamUI } from './stream-ui.js';
 
@@ -114,6 +115,9 @@ import { StreamUI } from './stream-ui.js';
     if (!support.ok && sharedSupportNote && !isDemo) {
       sharedSupportNote.hidden = false;
       sharedSupportNote.textContent = 'Needs HTTPS or a modern Chrome/Safari browser.';
+    } else if (support.ok && !isDemo) {
+      // Pre-register and claim /movies/sw.js early so Brave/mobile iframes are controlled before playback starts
+      ensureServiceWorkerReady().catch(() => {});
     }
 
     initPlayer();

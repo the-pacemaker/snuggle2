@@ -26,6 +26,21 @@ self.addEventListener('message', (event) => {
   const msg = event.data;
   if (!msg || typeof msg !== 'object') return;
 
+  if (msg.t === 'sw_claim') {
+    event.waitUntil(
+      self.clients.claim().then(() => {
+        if (event.ports && event.ports[0]) {
+          event.ports[0].postMessage({ ok: true });
+        }
+      }).catch(() => {
+        if (event.ports && event.ports[0]) {
+          event.ports[0].postMessage({ ok: false });
+        }
+      })
+    );
+    return;
+  }
+
   if (msg.t === 'sw_register_session' && msg.meta && msg.meta.id) {
     sessionMetaCache.set(msg.meta.id, msg.meta);
     if (event.ports && event.ports[0]) {
@@ -39,6 +54,9 @@ self.addEventListener('message', (event) => {
       cacheChunkBytes(msg.sessionId, msg.chunk, msg.data);
     }
     wakeChunkWaiters(msg.sessionId, msg.chunk);
+    if (event.ports && event.ports[0]) {
+      event.ports[0].postMessage({ ok: true });
+    }
     return;
   }
 
@@ -120,21 +138,47 @@ function cacheChunkBytes(sessionId, chunkIndex, raw) {
   }
 }
 
-async function readChunkFromOpfs(sessionId, chunkIndex) {
+function expectedChunkSize(meta, chunkIndex) {
+  if (!meta || !meta.size) return 0;
+  const chunkBytes = meta.chunkBytes || (1024 * 1024);
+  const total = Math.ceil(meta.size / chunkBytes);
+  if (chunkIndex < 0 || chunkIndex >= total) return 0;
+  if (chunkIndex === total - 1) {
+    const rem = meta.size % chunkBytes;
+    return rem === 0 ? chunkBytes : rem;
+  }
+  return chunkBytes;
+}
+
+function normalizeVideoMime(mime) {
+  const m = String(mime || '').toLowerCase().trim();
+  if (!m || m === 'video/x-m4v' || m === 'video/mp4v-es' || m === 'application/octet-stream') {
+    return 'video/mp4';
+  }
+  return m;
+}
+
+async function readChunkFromOpfs(sessionId, chunkIndex, expectedSize = 0) {
   try {
     const dir = await getSessionDir(sessionId);
     const chunksDir = await dir.getDirectoryHandle('chunks');
     const fh = await chunksDir.getFileHandle(String(chunkIndex));
-    return await fh.getFile();
+    const file = await fh.getFile();
+    // Ignore 0-byte or partially-committed files while OPFS createWritable() is still open
+    if (!file || file.size === 0 || (expectedSize > 0 && file.size !== expectedSize)) {
+      return null;
+    }
+    return file;
   } catch (_) {
     return null;
   }
 }
 
-async function readChunkSource(sessionId, chunkIndex) {
+async function readChunkSource(sessionId, chunkIndex, meta = null) {
+  const expectedSize = meta ? expectedChunkSize(meta, chunkIndex) : 0;
   const key = `${sessionId}:${chunkIndex}`;
   const mem = chunkMemCache.get(key);
-  if (mem) {
+  if (mem && (expectedSize <= 0 || mem.byteLength === expectedSize)) {
     return {
       size: mem.byteLength,
       slice(s, e) {
@@ -147,7 +191,7 @@ async function readChunkSource(sessionId, chunkIndex) {
       },
     };
   }
-  return readChunkFromOpfs(sessionId, chunkIndex);
+  return readChunkFromOpfs(sessionId, chunkIndex, expectedSize);
 }
 
 async function notifyClients(payload) {
@@ -159,7 +203,7 @@ async function notifyClients(payload) {
   } catch (_) {}
 }
 
-function waitForChunk(sessionId, chunkIndex) {
+function waitForChunk(sessionId, chunkIndex, meta = null) {
   const key = `${sessionId}:${chunkIndex}`;
   return new Promise((resolve, reject) => {
     let set = chunkWaiters.get(key);
@@ -180,7 +224,7 @@ function waitForChunk(sessionId, chunkIndex) {
     };
     // Safety poll in case a postMessage happened during SW restart
     const poll = setInterval(async () => {
-      const f = await readChunkSource(sessionId, chunkIndex);
+      const f = await readChunkSource(sessionId, chunkIndex, meta);
       if (f) {
         set.delete(entry);
         if (set.size === 0) chunkWaiters.delete(key);
@@ -201,13 +245,13 @@ function waitForChunk(sessionId, chunkIndex) {
   });
 }
 
-async function ensureChunkFile(sessionId, chunkIndex) {
-  let file = await readChunkSource(sessionId, chunkIndex);
+async function ensureChunkFile(sessionId, chunkIndex, meta = null) {
+  let file = await readChunkSource(sessionId, chunkIndex, meta);
   if (file) return file;
 
   await notifyClients({ t: 'sw_need', sessionId, chunk: chunkIndex, urgent: true });
-  await waitForChunk(sessionId, chunkIndex);
-  file = await readChunkSource(sessionId, chunkIndex);
+  await waitForChunk(sessionId, chunkIndex, meta);
+  file = await readChunkSource(sessionId, chunkIndex, meta);
   if (!file) throw new Error(`Chunk ${chunkIndex} missing after notification`);
   return file;
 }
@@ -247,19 +291,19 @@ function parseRangeHeader(rangeHeader, totalSize) {
 async function handleStreamRequest(request, sessionId, method) {
   const meta = await getSessionMeta(sessionId);
   if (!meta || !meta.size) {
-    return new Response('Stream unavailable', { status: 404 });
+    return new Response('Stream unavailable', { status: 404, headers: { 'X-Snuggle-SW': '1' } });
   }
 
   const totalSize = meta.size;
   const chunkBytes = meta.chunkBytes || (1024 * 1024);
-  const contentType = meta.mime || 'video/mp4';
+  const contentType = normalizeVideoMime(meta.mime);
   const rangeHeader = request.headers.get('Range');
 
   if (method === 'HEAD') {
     if (rangeHeader) {
       const parsed = parseRangeHeader(rangeHeader, totalSize);
       if (parsed && parsed.invalid) {
-        return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${totalSize}` } });
+        return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${totalSize}`, 'X-Snuggle-SW': '1' } });
       }
       const end = Math.min(parsed.end, parsed.start + MAX_RANGE_BYTES - 1);
       return new Response(null, {
@@ -270,6 +314,7 @@ async function handleStreamRequest(request, sessionId, method) {
           'Content-Range': `bytes ${parsed.start}-${end}/${totalSize}`,
           'Content-Length': String(end - parsed.start + 1),
           'Cache-Control': 'no-store',
+          'X-Snuggle-SW': '1',
         },
       });
     }
@@ -280,13 +325,14 @@ async function handleStreamRequest(request, sessionId, method) {
         'Accept-Ranges': 'bytes',
         'Content-Length': String(totalSize),
         'Cache-Control': 'no-store',
+        'X-Snuggle-SW': '1',
       },
     });
   }
 
   const parsed = parseRangeHeader(rangeHeader, totalSize);
   if (parsed && parsed.invalid) {
-    return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${totalSize}` } });
+    return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${totalSize}`, 'X-Snuggle-SW': '1' } });
   }
 
   const start = parsed ? parsed.start : 0;
@@ -300,46 +346,62 @@ async function handleStreamRequest(request, sessionId, method) {
 
   try {
     // Ensure the starting chunk is present before answering
-    const firstFile = await ensureChunkFile(sessionId, firstChunk);
+    const firstFile = await ensureChunkFile(sessionId, firstChunk, meta);
     const parts = [];
 
     const firstOffsetInChunk = start - (firstChunk * chunkBytes);
     const firstChunkEndByte = Math.min(requestedEnd, (firstChunk + 1) * chunkBytes - 1);
     const firstSliceLen = firstChunkEndByte - start + 1;
-    parts.push(await firstFile.slice(firstOffsetInChunk, firstOffsetInChunk + firstSliceLen).arrayBuffer());
+    const firstBuf = await firstFile.slice(firstOffsetInChunk, firstOffsetInChunk + firstSliceLen).arrayBuffer();
+    if (firstBuf.byteLength !== firstSliceLen) {
+      throw new Error(`Incomplete chunk ${firstChunk} (${firstBuf.byteLength}/${firstSliceLen})`);
+    }
+    parts.push(firstBuf);
 
     let actualEnd = firstChunkEndByte;
 
-    // For open-ended requests (bytes=start-), append any contiguous chunks already in OPFS
+    // For open-ended requests (bytes=start-), append any contiguous chunks already ready
     // without blocking on future chunks; for explicit short ranges (e.g. moov probe), gather all requested chunks.
-    const mustGatherAll = parsed && parsed.explicitEnd && (requestedEnd - start) <= MAX_RANGE_BYTES;
+    const mustGatherAll = (parsed && parsed.explicitEnd && (requestedEnd - start) <= MAX_RANGE_BYTES) ||
+      (!parsed && totalSize <= MAX_RANGE_BYTES);
 
     for (let c = firstChunk + 1; c <= maxChunk; c++) {
       const f = mustGatherAll
-        ? await ensureChunkFile(sessionId, c)
-        : await readChunkSource(sessionId, c);
+        ? await ensureChunkFile(sessionId, c, meta)
+        : await readChunkSource(sessionId, c, meta);
       if (!f) break;
       const chunkEndByte = Math.min(requestedEnd, (c + 1) * chunkBytes - 1);
       const len = chunkEndByte - (c * chunkBytes) + 1;
-      parts.push(await f.slice(0, len).arrayBuffer());
+      const buf = await f.slice(0, len).arrayBuffer();
+      if (buf.byteLength !== len) break;
+      parts.push(buf);
       actualEnd = chunkEndByte;
     }
 
     const totalLen = actualEnd - start + 1;
     const body = new Blob(parts, { type: contentType });
+    const sendFullOk = !parsed && start === 0 && actualEnd === totalSize - 1;
+
+    const headers = {
+      'Content-Type': contentType,
+      'Accept-Ranges': 'bytes',
+      'Content-Length': String(totalLen),
+      'Cache-Control': 'no-store',
+      'X-Snuggle-SW': '1',
+    };
+    if (!sendFullOk) {
+      headers['Content-Range'] = `bytes ${start}-${actualEnd}/${totalSize}`;
+    }
 
     return new Response(body, {
-      status: 206,
-      statusText: 'Partial Content',
-      headers: {
-        'Content-Type': contentType,
-        'Accept-Ranges': 'bytes',
-        'Content-Range': `bytes ${start}-${actualEnd}/${totalSize}`,
-        'Content-Length': String(totalLen),
-        'Cache-Control': 'no-store',
-      },
+      status: sendFullOk ? 200 : 206,
+      statusText: sendFullOk ? 'OK' : 'Partial Content',
+      headers,
     });
   } catch (err) {
-    return new Response(err && err.message ? err.message : 'Stream interrupted', { status: 504 });
+    return new Response(err && err.message ? err.message : 'Stream interrupted', {
+      status: 504,
+      headers: { 'X-Snuggle-SW': '1' },
+    });
   }
 }

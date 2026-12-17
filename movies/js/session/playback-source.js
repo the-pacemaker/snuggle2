@@ -6,6 +6,46 @@
 
 import { CONFIG } from './config.js';
 
+export async function ensureServiceWorkerReady(timeoutMs = 3500) {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+    throw new Error('Service workers unavailable');
+  }
+  const registration = await navigator.serviceWorker.register('/movies/sw.js', { scope: '/movies/' });
+  try { await registration.update(); } catch (_) {}
+  await navigator.serviceWorker.ready;
+
+  if (!navigator.serviceWorker.controller) {
+    const activeSw = registration.active || navigator.serviceWorker.controller;
+    if (activeSw) {
+      try { activeSw.postMessage({ t: 'sw_claim' }); } catch (_) {}
+    }
+    await new Promise((resolve) => {
+      if (navigator.serviceWorker.controller) {
+        resolve();
+        return;
+      }
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        clearInterval(poll);
+        navigator.serviceWorker.removeEventListener('controllerchange', onCtrl);
+        resolve();
+      };
+      const onCtrl = () => {
+        if (navigator.serviceWorker.controller) finish();
+      };
+      const poll = setInterval(() => {
+        if (navigator.serviceWorker.controller) finish();
+      }, 45);
+      const timer = setTimeout(finish, timeoutMs);
+      navigator.serviceWorker.addEventListener('controllerchange', onCtrl);
+    });
+  }
+  return registration;
+}
+
 export class PlaybackSource {
   constructor({ sessionId, onNeedChunk, onCursor, onSlowWait }) {
     this.sessionId = sessionId;
@@ -17,40 +57,43 @@ export class PlaybackSource {
     this.swListener = null;
     this.waitTimers = new Map();
     this.closed = false;
+    this.swVerified = false;
   }
 
-  async activate(meta) {
-    if (!('serviceWorker' in navigator)) {
-      throw new Error('Service workers unavailable');
-    }
-
-    this.registration = await navigator.serviceWorker.register('/movies/sw.js', { scope: '/movies/' });
-    await navigator.serviceWorker.ready;
-
-    // Wait briefly for controller if this is first registration on this origin
-    if (!navigator.serviceWorker.controller) {
-      await new Promise((resolve) => {
-        let done = false;
-        const finish = () => {
-          if (done) return;
-          done = true;
-          clearTimeout(timer);
-          navigator.serviceWorker.removeEventListener('controllerchange', finish);
-          resolve();
-        };
-        const timer = setTimeout(finish, 3000);
-        navigator.serviceWorker.addEventListener('controllerchange', finish);
-        if (this.registration.active) {
-          // clients.claim() may already have taken effect right after ready
-          setTimeout(finish, 200);
-        }
-      });
-    }
-
+  async activate(meta, initialChunks = []) {
+    this.registration = await ensureServiceWorkerReady(3500);
     this._bindMessages();
-    await this._postToSw({ t: 'sw_register_session', meta });
 
-    return `/movies/stream/${encodeURIComponent(this.sessionId)}.mp4?t=${Date.now()}`;
+    await this._postToSwWithAck({ t: 'sw_register_session', meta });
+    if (Array.isArray(initialChunks) && initialChunks.length > 0) {
+      await Promise.all(initialChunks.map(({ chunk, bytes }) => {
+        if (!bytes || !bytes.byteLength) return Promise.resolve();
+        const copy = bytes.slice();
+        return this._postToSwWithAck(
+          { t: 'sw_have', sessionId: this.sessionId, chunk, data: copy.buffer },
+          [copy.buffer]
+        );
+      }));
+    }
+
+    const url = `/movies/stream/${encodeURIComponent(this.sessionId)}.mp4?t=${Date.now()}`;
+    this.swVerified = await this._probeSwInterception(url);
+    if (!this.swVerified && this.registration && this.registration.active) {
+      await this._postToSwWithAck({ t: 'sw_claim' }, undefined, 800);
+      await this._postToSwWithAck({ t: 'sw_register_session', meta }, undefined, 800);
+      this.swVerified = await this._probeSwInterception(url);
+    }
+
+    return url;
+  }
+
+  async _probeSwInterception(url) {
+    try {
+      const res = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+      return res.headers.get('x-snuggle-sw') === '1' && res.ok;
+    } catch (_) {
+      return false;
+    }
   }
 
   _bindMessages() {
@@ -88,6 +131,35 @@ export class PlaybackSource {
     } else {
       this._postToSw({ t: 'sw_have', sessionId: this.sessionId, chunk });
     }
+  }
+
+  async _postToSwWithAck(payload, transfer = undefined, timeoutMs = 1500) {
+    const target = navigator.serviceWorker.controller ||
+      (this.registration && (this.registration.active || this.registration.waiting || this.registration.installing));
+    if (!target) return false;
+    if (typeof MessageChannel !== 'function') {
+      await this._postToSw(payload, transfer);
+      return true;
+    }
+    return new Promise((resolve) => {
+      let done = false;
+      const mc = new MessageChannel();
+      const finish = (ok) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        try { mc.port1.close(); } catch (_) {}
+        resolve(ok);
+      };
+      const timer = setTimeout(() => finish(false), timeoutMs);
+      mc.port1.onmessage = () => finish(true);
+      try {
+        const list = Array.isArray(transfer) ? [...transfer, mc.port2] : [mc.port2];
+        target.postMessage(payload, list);
+      } catch (_) {
+        finish(false);
+      }
+    });
   }
 
   async _postToSw(payload, transfer = undefined) {

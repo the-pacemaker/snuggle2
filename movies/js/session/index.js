@@ -5,6 +5,7 @@
 
 import { StreamSession } from './stream-session.js';
 import { FakeSession, DEMO_STATES } from './fake-session.js';
+export { ensureServiceWorkerReady } from './playback-source.js';
 
 export {
   CONFIG,
