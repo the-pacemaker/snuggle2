@@ -312,7 +312,7 @@ export class SyncGate {
     if (this.phase === PHASES.READY) {
       if (this.role !== 'host' || !this._canBothStart()) return;
       const withCountdown = !auto && CONFIG.COUNTDOWN_SEC > 0;
-      const leadMs = withCountdown ? (CONFIG.COUNTDOWN_SEC * 1000) : 250;
+      const leadMs = withCountdown ? (CONFIG.COUNTDOWN_SEC * 1000) : 120;
       const targetTimeMs = Date.now() + leadMs;
       const seq = ++this.seq;
       this.sendSync({ type: 'mv_play', targetTimeMs, positionSec: 0, seq, withCountdown });

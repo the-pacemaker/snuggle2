@@ -101,6 +101,8 @@ async function run() {
     const viewerErrors = [];
     hostPage.on('pageerror', (e) => hostErrors.push(e.message));
     viewerPage.on('pageerror', (e) => viewerErrors.push(e.message));
+    hostPage.on('console', (m) => { if (m.type() === 'error') hostErrors.push(m.text()); });
+    viewerPage.on('console', (m) => { if (m.type() === 'error') viewerErrors.push(m.text()); });
 
     await hostPage.goto(`${baseUrl}/movies/?code=E2E777`, { waitUntil: 'networkidle0' });
     await viewerPage.goto(`${baseUrl}/movies/?code=E2E777`, { waitUntil: 'networkidle0' });
@@ -121,6 +123,18 @@ async function run() {
     const hostFrame = await getMoviesFrame(hostPage);
     const viewerFrame = await getMoviesFrame(viewerPage);
 
+    // Verify chooser order & wording ("Stream from one device" first, "Both have the movie downloaded" second)
+    const chooserOrder = await hostFrame.evaluate(() =>
+      Array.from(document.querySelectorAll('.mv-chooser__grid .mv-choice')).map((el) => ({
+        id: el.id,
+        text: el.innerText,
+      }))
+    );
+    assert.equal(chooserOrder[0].id, 'mv-pick-shared');
+    assert.ok(chooserOrder[0].text.includes('Stream from one device'));
+    assert.equal(chooserOrder[1].id, 'mv-pick-local');
+    assert.ok(chooserOrder[1].text.includes('Both have the movie downloaded'));
+
     // Test Classic mode & Switch back on Host
     await hostFrame.click('#mv-pick-local');
     await hostFrame.waitForSelector('#mv-empty-text:not([hidden])');
@@ -131,8 +145,8 @@ async function run() {
     await hostFrame.click('#mv-pick-shared');
     await hostFrame.waitForSelector('#mv-stream-stage:not([hidden])');
 
-    // Synthesize a playable WebM video clip via Canvas+MediaRecorder inside Host browser and feed it via file input
-    const tmpVideoPath = path.join('/tmp', `snuggle-test-${Date.now()}.webm`);
+    // Synthesize a playable WebM video clip via Canvas+MediaRecorder with a numeric phone filename
+    const tmpVideoPath = path.join('/tmp', '1000048291.webm');
     const base64Webm = await hostFrame.evaluate(async () => {
       const canvas = document.createElement('canvas');
       canvas.width = 320;
@@ -145,13 +159,13 @@ async function run() {
       rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
       const stopped = new Promise((res) => { rec.onstop = res; });
       rec.start();
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < 24; i++) {
         ctx.fillStyle = `hsl(${i * 15}, 70%, 45%)`;
         ctx.fillRect(0, 0, 320, 180);
         ctx.fillStyle = '#fff';
         ctx.font = 'bold 28px sans-serif';
         ctx.fillText(`Frame ${i}`, 90, 100);
-        await new Promise((r) => setTimeout(r, 110)); // ~2.2s clip
+        await new Promise((r) => setTimeout(r, 110)); // ~2.6s clip (> 2s startup buffer)
       }
       rec.stop();
       await stopped;
@@ -166,45 +180,44 @@ async function run() {
     const fileInput = await hostFrame.$('#mv-stream-video-input');
     await fileInput.uploadFile(tmpVideoPath);
 
-    // Wait for Host preview Movie Card with poster & Share movie CTA
-    await hostFrame.waitForFunction(() => {
-      const btn = Array.from(document.querySelectorAll('#mv-stream-card button')).find((b) => b.textContent.includes('Share movie'));
-      return Boolean(btn);
-    }, { timeout: 10000 });
+    // Zero confirmation popups: both Host and Viewer automatically enter player and begin playing!
+    try {
+      await hostFrame.waitForFunction(() => {
+        const v = document.querySelector('#gesture-player video');
+        return v && !v.paused && document.querySelector('#mv-player-section:not([hidden])');
+      }, { timeout: 20000 });
 
-    // Verify zero data-usage warnings on Host preview
-    const hostCardText = await hostFrame.$eval('#mv-stream-card', (el) => el.innerText);
-    assert.equal(/mobile data|wi-fi|gentler on your plan/i.test(hostCardText), false, 'Should have no data usage warnings');
+      await viewerFrame.waitForFunction(() => {
+        const v = document.querySelector('#gesture-player video');
+        return v && !v.paused && document.querySelector('#mv-player-section:not([hidden])');
+      }, { timeout: 20000 });
+    } catch (waitErr) {
+      const dump = async (f) => f.evaluate(() => {
+        const v = document.querySelector('#gesture-player video');
+        return {
+          chooserHidden: document.getElementById('mv-mode-chooser')?.hidden,
+          stageHidden: document.getElementById('mv-stream-stage')?.hidden,
+          playerHidden: document.getElementById('mv-player-section')?.hidden,
+          cardText: document.getElementById('mv-stream-card')?.innerText,
+          bannerText: document.getElementById('mv-banner-text')?.textContent,
+          hudMe: document.querySelector('.mv-presence-chip')?.innerText,
+          spinnerLabel: document.querySelector('.mv-spinner-label')?.textContent,
+          spinnerVisible: document.querySelector('.mv-spinner-overlay')?.classList.contains('is-visible'),
+          videoState: v ? { paused: v.paused, readyState: v.readyState, duration: v.duration, src: v.currentSrc || v.src, error: v.error && v.error.message } : null,
+        };
+      }).catch((e) => ({ evalError: e.message }));
+      console.error('E2E TIMEOUT STATE:', JSON.stringify({ host: await dump(hostFrame), viewer: await dump(viewerFrame), hostErrors, viewerErrors }, null, 2));
+      throw waitErr;
+    }
 
-    // Click Share movie
-    await hostFrame.evaluate(() => {
-      const btn = Array.from(document.querySelectorAll('#mv-stream-card button')).find((b) => b.textContent.includes('Share movie'));
-      btn.click();
-    });
+    // Verify numeric filename was displayed as 'Movie' and zero size/data text appears anywhere
+    const hostTitle = await hostFrame.$eval('.gp-title', (el) => el.textContent.trim());
+    const viewerTitle = await viewerFrame.$eval('.gp-title', (el) => el.textContent.trim());
+    assert.equal(hostTitle, 'Movie');
+    assert.equal(viewerTitle, 'Movie');
 
-    // Viewer automatically sees the Invitation Card with Join button (and zero data-usage warning)!
-    await viewerFrame.waitForFunction(() => {
-      const btn = Array.from(document.querySelectorAll('#mv-stream-card button')).find((b) => b.textContent.trim() === 'Join');
-      return Boolean(btn);
-    }, { timeout: 10000 });
-    const viewerCardText = await viewerFrame.$eval('#mv-stream-card', (el) => el.innerText);
-    assert.equal(/mobile data|wi-fi|gentler on your plan/i.test(viewerCardText), false, 'Viewer invite should have no data usage warnings');
-
-    // Viewer taps Join -> WebRTC DataChannel + OPFS + ServiceWorker + SyncGate prepare -> automatically starts playing!
-    await viewerFrame.evaluate(() => {
-      const btn = Array.from(document.querySelectorAll('#mv-stream-card button')).find((b) => b.textContent.trim() === 'Join');
-      btn.click();
-    });
-
-    await hostFrame.waitForFunction(() => {
-      const v = document.querySelector('#gesture-player video');
-      return v && !v.paused && document.querySelector('#mv-player-section:not([hidden])');
-    }, { timeout: 20000 });
-
-    await viewerFrame.waitForFunction(() => {
-      const v = document.querySelector('#gesture-player video');
-      return v && !v.paused && document.querySelector('#mv-player-section:not([hidden])');
-    }, { timeout: 20000 });
+    const viewerVisibleText = await viewerFrame.evaluate(() => document.body.innerText);
+    assert.equal(/mobile data|wi-fi|gentler on your plan|\b\d+(?:\.\d+)?\s*(?:mb|gb)\b/i.test(viewerVisibleText), false, 'Should show no file size or data warnings');
 
     // Verify viewer video actually has valid dimensions & Service Worker active!
     const viewerPlayback = await viewerFrame.evaluate(async () => {

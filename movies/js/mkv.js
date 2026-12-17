@@ -400,7 +400,7 @@
       // Passing classWorkerURL makes ffmpeg.wasm start a *module* worker, which needs the ESM core.
       var classWorkerURL = URL.createObjectURL(new Blob(["import '" + CDN.ffmpegEsm + "worker.js';"], { type: 'text/javascript' }));
       var wasmURL = await toBlobURL(CDN.coreEsm + 'ffmpeg-core.wasm', 'application/wasm', function (p) {
-        if (onStatus) onStatus('Downloading converter (one-time, ~30 MB)…', p);
+        if (onStatus) onStatus('Preparing audio support…', p);
       });
       var ff = new global.FFmpegWASM.FFmpeg();
       await ff.load({ classWorkerURL: classWorkerURL, coreURL: CDN.coreEsm + 'ffmpeg-core.js', wasmURL: wasmURL });

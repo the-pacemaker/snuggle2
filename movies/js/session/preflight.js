@@ -25,7 +25,14 @@ export function tidyMovieTitle(filename) {
     kept.push(w);
   }
   const clean = kept.join(' ').replace(/[-–—]+$/, '').trim();
-  return clean || spaced || 'Movie';
+  const candidate = clean || spaced || 'Movie';
+  if (
+    !/[a-zA-Z\p{L}]/u.test(candidate) ||
+    /^(vid|img|pxl|mov|dsc|screen|recording|video)[_\s-]*\d[\d\s_-]*$/i.test(candidate)
+  ) {
+    return 'Movie';
+  }
+  return candidate;
 }
 
 export async function runPreflight(file) {

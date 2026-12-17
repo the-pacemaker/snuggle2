@@ -8,10 +8,10 @@ export const CONFIG = Object.freeze({
   FRAME_BYTES: 16 * 1024,            // 16 KiB frame on data channel
   BUFFER_TARGET_SEC: 180,            // keep 3 min ready ahead
   QUIET_AFTER_SEC: 45,               // gentle fetching above 45 s ready
-  START_AT_SEC: 4,                   // minimum ready before automatic start
+  START_AT_SEC: 2,                   // start as soon as 2 s buffer is ready
   SEEK_AT_SEC: 2,                    // minimum ready before automatic seek resume
-  HOLD_BELOW_SEC: 1.5,               // hold playback below 1.5 s ready
-  RESUME_AT_SEC: 4,                  // resume at or above 4 s ready
+  HOLD_BELOW_SEC: 1.0,               // hold playback below 1 s ready
+  RESUME_AT_SEC: 2.5,                // resume at or above 2.5 s ready
   KEEP_BEHIND_SEC: 60,               // retain 60 s behind playhead
   MAX_INFLIGHT: 6,                   // concurrent chunk requests
   MAX_INFLIGHT_QUIET: 2,             // concurrent requests in quiet mode
@@ -76,12 +76,6 @@ export function formatClockTime(seconds) {
   const s = total % 60;
   const pad = (n) => (n < 10 ? `0${n}` : `${n}`);
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
-}
-
-export function formatMobileDataGb(sizeBytes) {
-  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) return '0.1';
-  const gb = sizeBytes / 1e9;
-  return gb < 0.1 ? '0.1' : gb.toFixed(1);
 }
 
 export function checkStreamSupport(env = typeof window !== 'undefined' ? window : null) {

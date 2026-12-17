@@ -104,6 +104,10 @@ export class FakeSession {
     return this._state.role === 'viewer' && this._state.phase === PHASES.OFFERING;
   }
 
+  isDismissedOffer() {
+    return false;
+  }
+
   getDebugInfo() {
     return { demo: true, phase: this._state.phase, role: this._state.role };
   }
@@ -118,16 +122,15 @@ export class FakeSession {
 }
 
 export const DEMO_STATES = [
-  { label: 'Idle', patch: { role: 'host', phase: PHASES.IDLE, error: undefined, countdown: null } },
-  { label: 'Host · Offering', patch: { role: 'host', phase: PHASES.OFFERING, error: undefined, countdown: null } },
-  { label: 'Viewer · Invitation', patch: { role: 'viewer', phase: PHASES.OFFERING, error: undefined, countdown: null } },
+  { label: 'Choose Video', patch: { role: 'host', phase: PHASES.IDLE, error: undefined, countdown: null } },
+  { label: 'Host · Waiting', patch: { role: 'host', phase: PHASES.OFFERING, error: undefined, countdown: null } },
   { label: 'Host · Starting', patch: { role: 'host', phase: PHASES.PREPARING, prepareProgress: 0.62, error: undefined, countdown: null } },
   { label: 'Viewer · Starting', patch: { role: 'viewer', phase: PHASES.PREPARING, prepareProgress: 0.62, error: undefined, countdown: null } },
   { label: 'Playing', patch: { role: 'viewer', phase: PHASES.PLAYING, readyAheadSec: 45, error: undefined, countdown: null } },
   { label: 'Paused', patch: { role: 'viewer', phase: PHASES.PAUSED, readyAheadSec: 45, error: undefined, countdown: null } },
-  { label: 'Holding (Other)', patch: { role: 'host', phase: PHASES.HOLDING, holdCause: 'other', countdown: null, error: undefined } },
-  { label: 'Holding (Me)', patch: { role: 'viewer', phase: PHASES.HOLDING, holdCause: 'me', countdown: null, error: undefined } },
-  { label: 'Jumping', patch: { role: 'viewer', phase: PHASES.SEEKING, seekTargetSec: 4350, countdown: null, error: undefined } },
+  { label: 'Waiting for friend', patch: { role: 'host', phase: PHASES.HOLDING, holdCause: 'other', countdown: null, error: undefined } },
+  { label: 'Loading (Me)', patch: { role: 'viewer', phase: PHASES.HOLDING, holdCause: 'me', countdown: null, error: undefined } },
+  { label: 'Seeking', patch: { role: 'viewer', phase: PHASES.SEEKING, seekTargetSec: 4350, countdown: null, error: undefined } },
   { label: 'Reconnecting', patch: { role: 'viewer', phase: PHASES.RECONNECTING, connection: 'reconnecting', error: undefined } },
   { label: 'Ended', patch: { role: 'host', phase: PHASES.ENDED, error: undefined } },
   { label: 'Error · Storage Full', patch: { role: 'viewer', phase: PHASES.FAILED, error: { code: ERRORS.STORAGE_FULL, fatal: true } } },

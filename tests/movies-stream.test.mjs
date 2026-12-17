@@ -398,6 +398,9 @@ test('Subtitles decode UTF-8, BOM, UTF-16LE, Windows-1252 and convert SRT to Web
 test('Preflight tidyMovieTitle & time formatting helpers', () => {
   assert.equal(tidyMovieTitle('The.Grand.Hotel.2024.1080p.WEB-DL.x264.mp4'), 'The Grand Hotel 2024');
   assert.equal(tidyMovieTitle('Spirited_Away_(2001)_BluRay.mp4'), 'Spirited Away (2001)');
+  assert.equal(tidyMovieTitle('1000048291.mp4'), 'Movie');
+  assert.equal(tidyMovieTitle('VID_20261217_1405.mp4'), 'Movie');
+  assert.equal(CONFIG.START_AT_SEC, 2);
   assert.equal(formatRuntime(6420), '1h 47m');
   assert.equal(formatClockTime(4350), '1:12:30');
 });

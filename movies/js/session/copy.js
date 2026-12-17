@@ -8,7 +8,7 @@
 import { ERRORS, PHASES, formatClockTime } from './config.js';
 
 export const BANNED_TERMS = Object.freeze([
-  'buffer', 'chunk', 'cache', 'stream', 'streaming', 'peer', 'p2p',
+  'buffer', 'chunk', 'cache', 'peer', 'p2p',
   'webrtc', 'relay', 'server', 'bitrate', 'mbps', 'latency', 'packet',
   'sync', 'handshake', 'seeding', 'upload', 'download', 'codec', 'ice',
 ]);
@@ -27,11 +27,11 @@ export function findBannedTerm(text) {
 export const MODE_COPY = Object.freeze({
   heading: 'Choose how to watch',
   subheading: 'Pick one option below, or join when your friend shares a movie.',
-  localTitle: 'Both have the movie',
+  localTitle: 'Both have the movie downloaded',
   localDesc: 'Each of you picks the same video file from your own device.',
   localBadge: '',
-  sharedTitle: 'Share from one device',
-  sharedDesc: 'One of you picks a movie file and both watch it together.',
+  sharedTitle: 'Stream from one device',
+  sharedDesc: 'Either of you picks a video and it starts playing together right away.',
   sharedBadge: '',
   switchMode: 'Switch mode',
 });
@@ -132,13 +132,11 @@ export function getPhaseCopy(view, extras = {}) {
       return role === 'host'
         ? {
             headline: 'Waiting for your friend',
-            support: 'They can join as soon as they open Movies.',
+            support: 'Playback begins automatically as soon as they open Movies.',
           }
         : {
-            headline: `Your friend is hosting ${title}`,
+            headline: 'Starting…',
             support: '',
-            primaryLabel: 'Join',
-            secondaryLabel: 'Not now',
           };
     case PHASES.PREPARING:
       return {
@@ -197,7 +195,7 @@ export function getPhaseCopy(view, extras = {}) {
 
 export const BANNERS = Object.freeze({
   slowConnection: '',
-  hostTabHidden: 'Keep this screen open so your friend can keep watching',
+  hostTabHidden: '',
   duplicateTab: 'Already open in another tab',
   subtitlesFallback: "Subtitles aren't available for this movie.",
 });
