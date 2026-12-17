@@ -89,7 +89,6 @@ export class StreamSession {
     this._hostHiddenSince = 0;
     this._cleanedUp = false;
     this._lateAnchorApplied = false;
-    this._dismissedStreamIds = new Set();
     this._boundCleanups = [];
 
     this._bindVideoAndVisibility();
@@ -377,10 +376,6 @@ export class StreamSession {
 
   async join() {
     if (!this._pendingOffer) return;
-    const pendingSid = this._pendingOffer.streamId || this._pendingOffer.sessionId;
-    if (this._sessionId === pendingSid && this._state.phase !== PHASES.IDLE && this._state.phase !== PHASES.OFFERING) {
-      return;
-    }
     const support = checkStreamSupport();
     if (!support.ok) {
       this._fail(ERRORS.BROWSER_UNSUPPORTED, true);
@@ -390,7 +385,6 @@ export class StreamSession {
     // Prime media element synchronously inside user gesture to help mobile autoplay
     try { this._video.load(); } catch (_) {}
     const offer = this._pendingOffer;
-    this._pendingOffer = null;
     await this._teardownTransportAndMedia();
     this._cleanedUp = false;
 
@@ -782,7 +776,6 @@ export class StreamSession {
         const offer = msg.type === 'mv_offer_snapshot' ? msg.offer : msg;
         const sid = offer && (offer.streamId || offer.sessionId);
         if (!offer || !sid || !offer.movie) return;
-        if (this.isDismissedOffer(sid)) return;
         this._pendingOffer = offer;
         if (this._state.phase === PHASES.IDLE || this._state.phase === PHASES.ENDED || this._state.phase === PHASES.FAILED) {
           this._patch({
@@ -798,8 +791,8 @@ export class StreamSession {
       }
 
       case 'mv_offer_clear':
-        this._pendingOffer = null;
         if (this._state.role === 'viewer' && this._state.phase === PHASES.OFFERING) {
+          this._pendingOffer = null;
           this._patch({ phase: PHASES.IDLE, movie: undefined });
         }
         break;
@@ -922,13 +915,7 @@ export class StreamSession {
   }
 
   hasPendingOffer() {
-    if (!this._pendingOffer) return false;
-    const sid = this._pendingOffer.streamId || this._pendingOffer.sessionId;
-    return !this.isDismissedOffer(sid);
-  }
-
-  isDismissedOffer(streamId) {
-    return Boolean(streamId && this._dismissedStreamIds.has(streamId));
+    return Boolean(this._pendingOffer);
   }
 
   getDebugInfo() {
@@ -1022,9 +1009,6 @@ export class StreamSession {
   }
 
   async leave(notifyPeer = true) {
-    if (this._sessionId) {
-      this._dismissedStreamIds.add(this._sessionId);
-    }
     if (notifyPeer && this._sessionId) {
       const type = this._state.phase === PHASES.OFFERING && this._state.role === 'host'
         ? 'mv_offer_clear'

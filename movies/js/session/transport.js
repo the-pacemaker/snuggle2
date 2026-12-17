@@ -70,8 +70,6 @@ export class Transport {
     this.iceQueue = [];
     this.closed = false;
     this.restartTimer = null;
-    this._startPromise = null;
-    this._signalChain = Promise.resolve();
 
     this._ctlListeners = new Set();
     this._frameListeners = new Set();
@@ -117,30 +115,25 @@ export class Transport {
 
   async start() {
     if (this.closed) return;
-    if (this._startPromise) return this._startPromise;
-    this._startPromise = (async () => {
-      try {
-        const res = await fetch('/api/ice-servers');
-        if (res.ok) {
-          const json = await res.json();
-          if (Array.isArray(json && json.iceServers) && json.iceServers.length > 0) {
-            this.iceServers = json.iceServers;
-          }
+    try {
+      const res = await fetch('/api/ice-servers');
+      if (res.ok) {
+        const json = await res.json();
+        if (Array.isArray(json && json.iceServers) && json.iceServers.length > 0) {
+          this.iceServers = json.iceServers;
         }
-      } catch (_) {}
-
-      if (this.closed) return;
-      if (!this.pc) this._createPeerConnection();
-
-      if (this.role === 'host') {
-        const ctl = this.pc.createDataChannel('ctl', { ordered: true });
-        const data = this.pc.createDataChannel('data', { ordered: true });
-        this._attachCtl(ctl);
-        this._attachData(data);
-        await this._makeOffer(false);
       }
-    })();
-    return this._startPromise;
+    } catch (_) {}
+
+    this._createPeerConnection();
+
+    if (this.role === 'host') {
+      const ctl = this.pc.createDataChannel('ctl', { ordered: true });
+      const data = this.pc.createDataChannel('data', { ordered: true });
+      this._attachCtl(ctl);
+      this._attachData(data);
+      await this._makeOffer(false);
+    }
   }
 
   _createPeerConnection() {
@@ -288,20 +281,8 @@ export class Transport {
     }
   }
 
-  handleSignal(msg) {
-    if (this.closed || !msg) return Promise.resolve();
-    this._signalChain = this._signalChain
-      .then(() => this._processSignal(msg))
-      .catch(() => {});
-    return this._signalChain;
-  }
-
-  async _processSignal(msg) {
+  async handleSignal(msg) {
     if (this.closed || !msg) return;
-    if (this._startPromise) {
-      try { await this._startPromise; } catch (_) {}
-      if (this.closed) return;
-    }
     if (!this.pc) this._createPeerConnection();
 
     if (msg.kind === 'restart') {

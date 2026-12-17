@@ -59,61 +59,64 @@ class BattleCityHub {
       this.rooms.set(roomCode, room);
     }
 
-    // 1. Clean up any slot occupied by a dead or non-open connection
-    for (const i of [0, 1]) {
-      const c = room.slots[i];
-      if (c && c.ws && c.ws.readyState !== 1) {
-        try { c.close(4000, 'replaced dead connection'); } catch (_) {}
-        this.conns.delete(c);
-        room.slots[i] = null;
-      }
-    }
-
     let slot = -1;
-    // 2. If a player reconnected with matching sessionId, replace their stale slot first
-    //    (even if the other slot is empty, so they don't pair with their own ghost socket).
-    if (conn.sessionId && !conn.isSolo) {
-      const matchIdx = [0, 1].find(i => {
-        const st = this.conns.get(room.slots[i]);
-        return st && st.sessionId === conn.sessionId;
+    if (room.slots[0] === null) {
+      slot = 0;
+    } else if (room.slots[1] === null) {
+      slot = 1;
+    } else {
+      // 1. Clean up any slot occupied by a dead or non-open connection
+      const deadIdx = [0, 1].find(i => {
+        const c = room.slots[i];
+        return !c || (c.ws && c.ws.readyState !== 1);
       });
-      if (matchIdx !== undefined) {
-        const oldConn = room.slots[matchIdx];
-        this._send(oldConn, { type: 'error', code: 'reconnected', message: 'reconnected from another tab or window' });
-        try { oldConn.close(4001, 'reconnected'); } catch (_) {}
-        this.conns.delete(oldConn);
-        room.slots[matchIdx] = null;
-        slot = matchIdx;
+      if (deadIdx !== undefined) {
+        const deadConn = room.slots[deadIdx];
+        if (deadConn) {
+          try { deadConn.close(4000, 'replaced dead connection'); } catch (_) {}
+          this.conns.delete(deadConn);
+        }
+        room.slots[deadIdx] = null;
+        slot = deadIdx;
       }
-    }
-
-    // 3. Otherwise take any open slot
-    if (slot === -1) {
-      if (room.slots[0] === null) slot = 0;
-      else if (room.slots[1] === null) slot = 1;
-    }
-
-    // 4. If a slot is occupied by a solo-peer bot, preempt it so the real player can join
-    if (slot === -1 && !conn.isSolo) {
-      const soloIdx = [0, 1].find(i => {
-        const st = this.conns.get(room.slots[i]);
-        return st && st.isSolo;
-      });
-      if (soloIdx !== undefined) {
-        const soloConn = room.slots[soloIdx];
-        this._send(soloConn, { type: 'error', code: 'preempted', message: 'a real player has joined' });
-        try { soloConn.close(4000, 'preempted by real player'); } catch (_) {}
-        this.conns.delete(soloConn);
-        room.slots[soloIdx] = null;
-        slot = soloIdx;
+      // 2. If a player reconnected with matching sessionId, replace their stale slot!
+      else if (conn.sessionId && !conn.isSolo) {
+        const matchIdx = [0, 1].find(i => {
+          const st = this.conns.get(room.slots[i]);
+          return st && st.sessionId === conn.sessionId;
+        });
+        if (matchIdx !== undefined) {
+          const oldConn = room.slots[matchIdx];
+          this._send(oldConn, { type: 'error', code: 'reconnected', message: 'reconnected from another tab or window' });
+          try { oldConn.close(4001, 'reconnected'); } catch (_) {}
+          this.conns.delete(oldConn);
+          room.slots[matchIdx] = null;
+          slot = matchIdx;
+        }
       }
-    }
 
-    // 5. Truly full with 2 active players
-    if (slot === -1) {
-      this._send(conn, { type: 'error', code: 'room_full', message: 'this room already has two players' });
-      conn.close(4003, 'room full');
-      return false;
+      // 3. If a slot is occupied by a solo-peer bot, preempt it so the real player can join
+      if (slot === -1 && !conn.isSolo) {
+        const soloIdx = [0, 1].find(i => {
+          const st = this.conns.get(room.slots[i]);
+          return st && st.isSolo;
+        });
+        if (soloIdx !== undefined) {
+          const soloConn = room.slots[soloIdx];
+          this._send(soloConn, { type: 'error', code: 'preempted', message: 'a real player has joined' });
+          try { soloConn.close(4000, 'preempted by real player'); } catch (_) {}
+          this.conns.delete(soloConn);
+          room.slots[soloIdx] = null;
+          slot = soloIdx;
+        }
+      }
+
+      // 4. Truly full with 2 active players
+      if (slot === -1) {
+        this._send(conn, { type: 'error', code: 'room_full', message: 'this room already has two players' });
+        conn.close(4003, 'room full');
+        return false;
+      }
     }
 
     room.slots[slot] = conn;

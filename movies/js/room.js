@@ -10,7 +10,6 @@ import {
   checkStreamSupport,
   createStreamSession,
   createFakeSession,
-  tidyMovieTitle,
 } from './session/index.js';
 import { StreamUI } from './stream-ui.js';
 
@@ -175,11 +174,7 @@ import { StreamUI } from './stream-ui.js';
     }
     if (pickSharedBtn) {
       pickSharedBtn.addEventListener('click', () => {
-        try { player.$.video.load(); } catch (_) {}
         setMode('stream');
-        if (streamSession && streamSession.hasPendingOffer()) {
-          streamSession.join();
-        }
       });
     }
     if (switchModeBtn) {
@@ -259,21 +254,19 @@ import { StreamUI } from './stream-ui.js';
 
     c.addEventListener('filechosen', (e) => {
       if (mode !== 'local') return;
-      const cleanName = tidyMovieTitle(e.detail.name);
-      myFile = { name: cleanName, size: e.detail.size, duration: 0 };
-      setNowPlaying(`Opening ${cleanName}`);
+      myFile = { name: e.detail.name, size: e.detail.size, duration: 0 };
+      setNowPlaying(`Preparing ${e.detail.name}`);
       updateFriendChip();
     });
 
     c.addEventListener('videoready', (e) => {
       if (mode !== 'local') return;
       const d = e.detail;
-      const cleanName = tidyMovieTitle(d.name);
-      myFile = { name: cleanName, size: d.size, duration: d.duration };
-      setNowPlaying(cleanName || 'Movie');
+      myFile = { name: d.name, size: d.size, duration: d.duration };
+      setNowPlaying(d.name || 'Video ready');
       if (window.snuggleTrack) {
         window.snuggleTrack('movie_watch', {
-          fileName: cleanName || 'Movie',
+          fileName: d.name || 'Local Video',
           duration: Math.round(d.duration || 0),
           fileSize: d.size || 0,
           roomCode: ROOM_CODE,
@@ -411,18 +404,20 @@ import { StreamUI } from './stream-ui.js';
       if (streamSession) streamSession.handleWSMessage(msg);
 
       if (msg.type === 'mv_offer' || msg.type === 'mv_offer_snapshot') {
+        if (mode === 'chooser') {
+          setMode('stream');
+        } else if (mode === 'local' && (!myFile || !myFile.duration)) {
+          showToast('Your friend is hosting a movie — switch mode to join');
+        }
+
         const offer = msg.type === 'mv_offer_snapshot' ? msg.offer : msg;
         const offerStreamId = offer && (offer.streamId || offer.sessionId);
-        const dismissed = streamSession && streamSession.isDismissedOffer && streamSession.isDismissedOffer(offerStreamId);
-
-        if (!dismissed && (mode === 'chooser' || mode === 'stream')) {
-          setMode('stream');
-          if (streamSession && streamSession.hasPendingOffer()) {
+        try {
+          if (offerStreamId && sessionStorage.getItem('snuggle_mv_active_stream') === offerStreamId) {
+            setMode('stream');
             streamSession.join();
           }
-        } else if (!dismissed && mode === 'local' && (!myFile || !myFile.duration)) {
-          showToast('Your friend started a movie — switch mode to watch');
-        }
+        } catch (_) {}
       }
       return;
     }
@@ -640,9 +635,9 @@ import { StreamUI } from './stream-ui.js';
   }
 
   function onFriendFile(msg) {
-    friendFile = { name: tidyMovieTitle(msg.name || ''), size: msg.size || 0, duration: msg.duration || 0 };
+    friendFile = { name: msg.name || '', size: msg.size || 0, duration: msg.duration || 0 };
     if (mode === 'local' && (!myFile || !myFile.duration)) {
-      showToast(`Your friend loaded ${friendFile.name || 'a video'}. Please load the same one.`);
+      showToast(`Your friend loaded ${friendFile.name || 'a video file'}. Please load the same one.`);
     }
     if (mode === 'local') updateFriendChip(true);
   }

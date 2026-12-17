@@ -40,15 +40,9 @@
     return h ? `${h}:${p(m)}:${p(sec)}` : `${m}:${p(sec)}`;
   }
 
-  function tidyDisplayTitle(filename) {
-    if (!filename) return 'Movie';
-    let s = String(filename).replace(/\.[^.]+$/, '');
-    s = s.replace(/[._-]+/g, ' ').replace(/\s+/g, ' ').trim();
-    const cleaned = s.replace(/\b(1080p|2160p|720p|480p|4k|x264|x265|hevc|h\.?264|h\.?265|aac|dts|bluray|bdrip|webrip|web[-\s]?dl|hdrip|yts|yify|rarbg|extended|remastered|proper)\b/gi, '').replace(/\s+/g, ' ').trim();
-    const candidate = cleaned || s;
-    if (!candidate || !/[a-zA-Z\p{L}]/u.test(candidate)) return 'Movie';
-    if (/^(vid|img|pxl|mov|dsc|screen|recording|video)[_\s-]*\d[\d\s_-]*$/i.test(candidate)) return 'Movie';
-    return candidate.slice(0, 80);
+  function fmtBytes(n) {
+    if (n > 1e9) return (n / 1e9).toFixed(1) + ' GB';
+    return Math.round(n / 1e6) + ' MB';
   }
 
   /* ---------------------------------------------------------------
@@ -227,13 +221,8 @@
     alert: I('<circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12.5"/><circle cx="12" cy="16" r="0.6" fill="currentColor"/>')
   };
 
-  const SWATCHES = ['#f5f5f5', '#fff0a6', '#a8e6ff', '#b5f5c8', '#ffc2e2'];
-  const DEFAULT_STYLE = { size: 105, color: '#f5f5f5', opacity: 96, bg: 0, edge: 'shadow' };
-  const SUB_PRESETS = {
-    cinema: { size: 105, color: '#f5f5f5', opacity: 96, bg: 0, edge: 'shadow' },
-    boxed: { size: 100, color: '#f5f5f5', opacity: 100, bg: 72, edge: 'none' },
-    outline: { size: 108, color: '#fff0a6', opacity: 100, bg: 0, edge: 'outline' },
-  };
+  const SWATCHES = ['#ffffff', '#ffe14d', '#7ce8f5', '#8dffa8', '#ff9bd8'];
+  const DEFAULT_STYLE = { size: 100, color: '#ffffff', opacity: 100, bg: 55 };
 
   /* ---------------------------------------------------------------
      GesturePlayer
@@ -250,7 +239,7 @@
         subtitleOffset: 0,
         subtitlesOn: true,
         brightness: 1,
-        style: Object.assign({}, DEFAULT_STYLE, LS.get('substyle_v2', {})),
+        style: Object.assign({}, DEFAULT_STYLE, LS.get('substyle', {})),
         controlsVisible: true,
         sheetTab: 'subs'
       };
@@ -387,29 +376,17 @@
             <h3>Appearance</h3>
             <span class="gp-badge">Only on your screen</span>
           </div>
-          <div class="gp-preview"><span class="gp-preview__text" data-r="preview">The stars are clear tonight<br>and the wind is calm</span></div>
-          <div class="gp-presets" data-r="presets" role="group" aria-label="Style presets">
-            <button type="button" class="gp-preset" data-preset="cinema">Cinema</button>
-            <button type="button" class="gp-preset" data-preset="boxed">Boxed</button>
-            <button type="button" class="gp-preset" data-preset="outline">Outline</button>
-          </div>
-          <label class="gp-field"><span>Size</span><input class="gp-slider" data-r="stSize" type="range" min="70" max="200" step="5"><output data-r="stSizeOut"></output></label>
-          <label class="gp-field"><span>Opacity</span><input class="gp-slider" data-r="stOpacity" type="range" min="40" max="100" step="5"><output data-r="stOpacityOut"></output></label>
-          <label class="gp-field"><span>Backdrop</span><input class="gp-slider" data-r="stBg" type="range" min="0" max="100" step="5"><output data-r="stBgOut"></output></label>
-          <div class="gp-field gp-field--seg"><span>Edge</span>
-            <div class="gp-seg" data-r="edgeGroup" role="group" aria-label="Subtitle edge style">
-              <button type="button" class="gp-seg__btn" data-edge="shadow">Shadow</button>
-              <button type="button" class="gp-seg__btn" data-edge="outline">Outline</button>
-              <button type="button" class="gp-seg__btn" data-edge="none">None</button>
-            </div>
-          </div>
+          <div class="gp-preview"><span class="gp-preview__text" data-r="preview">The quick brown fox</span></div>
+          <label class="gp-field"><span>Size</span><input class="gp-slider" data-r="stSize" type="range" min="50" max="250" step="5"><output data-r="stSizeOut"></output></label>
+          <label class="gp-field"><span>Opacity</span><input class="gp-slider" data-r="stOpacity" type="range" min="20" max="100" step="5"><output data-r="stOpacityOut"></output></label>
+          <label class="gp-field"><span>Background</span><input class="gp-slider" data-r="stBg" type="range" min="0" max="100" step="5"><output data-r="stBgOut"></output></label>
           <div class="gp-field gp-field--colors"><span>Colour</span>
             <div class="gp-swatches" data-r="swatches">
               ${SWATCHES.map((c) => `<button type="button" class="gp-swatch" data-color="${c}" style="--c:${c}" aria-label="Colour ${c}"></button>`).join('')}
               <label class="gp-swatch gp-swatch--custom" title="Custom colour"><input type="color" data-r="stColor"><span aria-hidden="true">+</span></label>
             </div>
           </div>
-          <div class="gp-sec__foot"><button type="button" class="gp-link" data-r="stReset">Reset defaults</button></div>
+          <div class="gp-sec__foot"><button type="button" class="gp-link" data-r="stReset">Reset appearance</button></div>
         </div>
       </section>
 
@@ -569,7 +546,7 @@
       if (global.ResizeObserver) {
         this._ro = new ResizeObserver(() => {
           const h = $.root.clientHeight || 360;
-          $.root.style.setProperty('--gp-base', clamp(h * 0.044, 14, 44).toFixed(1) + 'px');
+          $.root.style.setProperty('--gp-base', clamp(h * 0.042, 13, 46).toFixed(1) + 'px');
         });
         this._ro.observe($.root);
       }
@@ -704,18 +681,12 @@
 
       // Appearance
       const st = this.state.style;
-      const upd = () => { LS.set('substyle_v2', this.state.style); this._applyStyle(); };
+      const upd = () => { LS.set('substyle', this.state.style); this._applyStyle(); };
       this._on($.stSize, 'input', () => { st.size = +$.stSize.value; upd(); });
       this._on($.stOpacity, 'input', () => { st.opacity = +$.stOpacity.value; upd(); });
       this._on($.stBg, 'input', () => { st.bg = +$.stBg.value; upd(); });
       this._on($.stColor, 'input', () => { st.color = $.stColor.value; upd(); });
       this._on($.swatches, 'click', (e) => { const b = e.target.closest('[data-color]'); if (b) { st.color = b.dataset.color; upd(); } });
-      this._on($.edgeGroup, 'click', (e) => { const b = e.target.closest('[data-edge]'); if (b) { st.edge = b.dataset.edge; upd(); } });
-      this._on($.presets, 'click', (e) => {
-        const b = e.target.closest('[data-preset]');
-        const p = b && SUB_PRESETS[b.dataset.preset];
-        if (p) { Object.assign(st, p); upd(); }
-      });
       this._on($.stReset, 'click', () => { Object.assign(this.state.style, DEFAULT_STYLE); upd(); });
     }
 
@@ -1142,10 +1113,7 @@
       active.forEach((c) => {
         const line = document.createElement('div');
         line.className = 'gp-sub__line';
-        const pill = document.createElement('span');
-        pill.className = 'gp-sub__pill';
-        renderCueInto(pill, c.text);
-        line.appendChild(pill);
+        renderCueInto(line, c.text);
         st.appendChild(line);
       });
     }
@@ -1179,41 +1147,17 @@
 
     _applyStyle() {
       const s = this.state.style, r = this.$.root;
-      const hex = /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : '#f5f5f5';
+      const hex = /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : '#ffffff';
       const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(',');
-      const alpha = (s.opacity / 100).toFixed(2);
-      const edge = ['shadow', 'outline', 'none'].includes(s.edge) ? s.edge : 'shadow';
-      const shadowAlpha = Math.min(1, s.opacity / 100);
-      const edgeCss =
-        edge === 'outline'
-          ? `0 0 2px rgba(0,0,0,${(0.98 * shadowAlpha).toFixed(2)}), -1px -1px 0 rgba(0,0,0,${(0.92 * shadowAlpha).toFixed(2)}), 1px -1px 0 rgba(0,0,0,${(0.92 * shadowAlpha).toFixed(2)}), -1px 1px 0 rgba(0,0,0,${(0.92 * shadowAlpha).toFixed(2)}), 1px 1px 0 rgba(0,0,0,${(0.92 * shadowAlpha).toFixed(2)}), 0 3px 8px rgba(0,0,0,${(0.75 * shadowAlpha).toFixed(2)})`
-          : edge === 'none'
-            ? 'none'
-            : `0 2px 6px rgba(0,0,0,${(0.92 * shadowAlpha).toFixed(2)}), 0 0 2px rgba(0,0,0,${(0.95 * shadowAlpha).toFixed(2)}), 0 6px 18px rgba(0,0,0,${(0.55 * shadowAlpha).toFixed(2)})`;
-
       r.style.setProperty('--gp-sub-scale', (s.size / 100).toString());
-      r.style.setProperty('--gp-sub-color', `rgba(${rgb},${alpha})`);
-      r.style.setProperty('--gp-sub-bg', `rgba(10,9,10,${((s.bg / 100) * 0.88).toFixed(2)})`);
-      r.style.setProperty('--gp-sub-shadow', `${shadowAlpha}`);
-      r.style.setProperty('--gp-sub-shadow-css', edgeCss);
-
+      r.style.setProperty('--gp-sub-color', `rgba(${rgb},${s.opacity / 100})`);
+      r.style.setProperty('--gp-sub-bg', `rgba(0,0,0,${(s.bg / 100) * 0.85})`);
+      r.style.setProperty('--gp-sub-shadow', `${Math.min(1, s.opacity / 100)}`);
       this.$.stSize.value = s.size; this.$.stSizeOut.textContent = `${s.size}%`;
       this.$.stOpacity.value = s.opacity; this.$.stOpacityOut.textContent = `${s.opacity}%`;
       this.$.stBg.value = s.bg; this.$.stBgOut.textContent = `${s.bg}%`;
       this.$.stColor.value = hex;
-      [this.$.stSize, this.$.stOpacity, this.$.stBg].forEach((inp) => {
-        const min = +inp.min || 0, max = +inp.max || 100;
-        const pct = ((+inp.value - min) / (max - min)) * 100;
-        inp.style.setProperty('--p', `${pct.toFixed(1)}%`);
-      });
-
       this.$.swatches.querySelectorAll('[data-color]').forEach((b) => b.classList.toggle('is-on', b.dataset.color.toLowerCase() === hex.toLowerCase()));
-      this.$.edgeGroup.querySelectorAll('[data-edge]').forEach((b) => b.classList.toggle('is-on', b.dataset.edge === edge));
-      this.$.presets.querySelectorAll('[data-preset]').forEach((b) => {
-        const p = SUB_PRESETS[b.dataset.preset];
-        const match = p && p.size === s.size && p.opacity === s.opacity && p.bg === s.bg && p.edge === edge && p.color.toLowerCase() === hex.toLowerCase();
-        b.classList.toggle('is-on', Boolean(match));
-      });
     }
 
     _renderSubInfo() {
@@ -1313,7 +1257,7 @@
         this._mkv = null; this._audioIndex = null;
         this._renderTracks();
         this.fileInfo = { name: file.name, size: file.size, duration: 0 };
-        this.setTitle(tidyDisplayTitle(file.name));
+        this.setTitle(file.name);
         this._emit('filechosen', { name: file.name, size: file.size });
       }
       this._file = file;
@@ -1360,6 +1304,7 @@
       const ctl = new AbortController();
       this._abort = ctl;
       this._loading('Getting your MKV ready', 0, true);
+      if (file.size > 1.8e9) this.hud('Large file: this may take a while and use a lot of memory', 3500);
       try {
         const out = await M.remux(file, {
           audioIndex: audioIdx, audioMode: plan.audioMode, hasAudio: info ? info.audio.length > 0 : true,
@@ -1377,7 +1322,8 @@
         if (token !== this._token) return;
         if (ctl.signal.aborted) return;
         console.warn('[mkv] remux failed', e);
-        return this._fail(`Couldn\u2019t prepare this MKV (${(e && e.message) || String(e) || 'unknown error'}).`);
+        const big = file.size > 1.5e9 ? ' The file is very large; Chrome or Edge can often play it without conversion.' : '';
+        return this._fail(`Couldn\u2019t prepare this MKV (${(e && e.message) || String(e) || 'unknown error'}).${big}`);
       }
     }
 

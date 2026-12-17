@@ -5,7 +5,6 @@
 
 import { StreamSession } from './stream-session.js';
 import { FakeSession, DEMO_STATES } from './fake-session.js';
-export { tidyMovieTitle } from './preflight.js';
 
 export {
   CONFIG,
@@ -13,6 +12,7 @@ export {
   ERRORS,
   formatRuntime,
   formatClockTime,
+  formatMobileDataGb,
   checkStreamSupport,
 } from './config.js';
 

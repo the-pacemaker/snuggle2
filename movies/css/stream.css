@@ -317,26 +317,22 @@
 
 /* ── Spinning Loader Icon (clean, zero popup) ── */
 .mv-spinner {
-  box-sizing: border-box;
   display: inline-block;
   width: 32px;
   height: 32px;
   border-radius: 50%;
   border: 2.5px solid rgba(255, 248, 240, 0.22);
   border-top-color: #f4a261;
-  border-right-color: rgba(255, 248, 240, 0.72);
   animation: mv-spin 0.72s linear infinite;
-  will-change: transform;
   flex-shrink: 0;
 }
 
 .mv-spinner--lg {
-  width: 46px;
-  height: 46px;
+  width: 44px;
+  height: 44px;
   border-width: 3px;
   border-color: rgba(255, 255, 255, 0.2);
-  border-top-color: #f4a261;
-  border-right-color: rgba(255, 255, 255, 0.85);
+  border-top-color: #ffffff;
   filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.55));
 }
 
@@ -687,6 +683,6 @@
     transform: none !important;
   }
   .mv-spinner {
-    animation-duration: 1.4s !important;
+    animation-duration: 1.8s;
   }
 }

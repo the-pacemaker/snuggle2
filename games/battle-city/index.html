@@ -1911,12 +1911,6 @@
         pauseOverlay.style.display = 'flex';
         if (st && st.isLocalInactive) {
           pauseDesc.textContent = 'You went away. Tap Resume to continue playing.';
-          resumeBtn.textContent = 'Resume Game';
-          resumeBtn.style.display = 'inline-block';
-        } else if (st && st.isWaitingRejoin) {
-          const partner = localSlot === 0 ? 'Player 2' : 'Player 1';
-          pauseDesc.textContent = `${partner} disconnected. Waiting for them to rejoin…`;
-          resumeBtn.textContent = 'Continue Solo';
           resumeBtn.style.display = 'inline-block';
         } else if (st && st.isPeerPaused) {
           const partner = localSlot === 0 ? 'Player 2' : 'Player 1';
@@ -2043,15 +2037,10 @@
         });
 
         window.addEventListener('focus', manualResume);
-        window.addEventListener('bc:pause_ui', updatePauseUI);
         $('#bc-resume-btn')?.addEventListener('click', (e) => {
           e.stopPropagation();
           window.focus();
-          if (window.__bc_state?.isWaitingRejoin) {
-            window.__bc_continue_solo?.();
-          } else {
-            manualResume();
-          }
+          manualResume();
         });
 
         $('#bc-pause-overlay')?.addEventListener('click', () => {
@@ -2075,7 +2064,6 @@
 
       let peerPresent = false;
       let peerSlot = null;
-      let peerHasGame = false;
       let chosenMode = null; // null until user explicitly picks '1p' or '2p'
 
       function switchMode(newMode, broadcast = true) {
@@ -2114,10 +2102,7 @@
 
         // 4. Update status hint
         if (lobbyStatusText) {
-          if (peerPresent && peerHasGame) {
-            lobbyStatusText.textContent = 'Partner has a game in progress — rejoining…';
-            lobbyStatusText.className = 'bc-status-ready';
-          } else if (peerPresent) {
+          if (peerPresent) {
             if (peerSlot === null || typeof peerSlot === 'undefined') {
               lobbyStatusText.textContent = 'Friend joined! Waiting for their tank pick…';
               lobbyStatusText.className = '';
@@ -2195,11 +2180,7 @@
         window.__bc_flush_pending_signals?.();
 
         setStatus('online', 'Playing');
-        if (opts.inProgress) {
-          toast('Rejoined 2-Player Co-op game!');
-        } else {
-          toast(chosenMode === '2p' ? '2-Player Co-op started! Defend the eagle base together!' : 'Game started! Defend the eagle base!');
-        }
+        toast(chosenMode === '2p' ? '2-Player Co-op started! Defend the eagle base together!' : 'Game started! Defend the eagle base!');
       }
 
       function handleStartGame() {
@@ -2207,11 +2188,6 @@
           // If game is already running, Enter toggles pause
           dispatchKey('Enter', true);
           setTimeout(() => dispatchKey('Enter', false), 50);
-          return;
-        }
-
-        if (peerPresent && peerHasGame) {
-          toast('Rejoining your partner\'s active game…');
           return;
         }
 
@@ -2268,28 +2244,12 @@
         }
       });
 
-      window.addEventListener('bc:peer_game_active', (e) => {
-        peerHasGame = !!e.detail?.hasGame;
-        if (!isPlaying) updateSlotUI(chosenSlot);
-      });
-
       window.addEventListener('bc:peer_start_game', (e) => {
-        const wasWaiting = !!window.__bc_state?.isWaitingRejoin;
-        if (typeof e.detail?.slot === 'number') {
-          updateSlotUI(e.detail.slot);
-        }
         if (e.detail?.mode) {
           switchMode(e.detail.mode, false);
         }
         if (!isPlaying) {
           startGameSession({ inProgress: !!e.detail?.inProgress });
-        } else {
-          if (minimalLobby) minimalLobby.style.display = 'none';
-          updatePauseUI();
-          setStatus('online', 'Playing');
-          if (e.detail?.rejoined || wasWaiting) {
-            toast('Partner rejoined the game!');
-          }
         }
       });
 
@@ -2297,7 +2257,6 @@
         peerPresent = !!e.detail?.present;
         if (!peerPresent) {
           peerSlot = null;
-          peerHasGame = false;
         } else {
           // When a friend joins, auto-switch mode to 2-Player co-op!
           switchMode('2p', false);
@@ -2386,21 +2345,15 @@
             }
           } else if (st === 'negotiating') {
             setStatus('connecting', 'Waiting…');
-          } else if (st === 'waiting-for-rejoin') {
-            isPlaying = true;
-            if (minimalLobby) minimalLobby.style.display = 'none';
-            updatePauseUI();
-            setStatus('connecting', 'Waiting to rejoin…');
           } else if (st === 'failed') {
             isPlaying = false;
             updatePauseUI();
             setStatus('offline', 'Disconnected');
           } else if (st === 'peer-left') {
-            if (!isPlaying) {
-              updatePauseUI();
-              setStatus('connecting', 'Waiting…');
-              if (minimalLobby) minimalLobby.style.display = 'flex';
-            }
+            isPlaying = false;
+            updatePauseUI();
+            setStatus('connecting', 'Waiting…');
+            if (minimalLobby) minimalLobby.style.display = 'flex';
           } else {
             setStatus('connecting', 'Waiting…');
           }
@@ -2489,9 +2442,9 @@
       if (mainGameEl) setupStatusListeners(mainGameEl);
       await startMount();
 
-      const cleanupOnExit = () => { try { gameInstance?.stop?.(); } catch (_) {} };
-      window.addEventListener('beforeunload', cleanupOnExit);
-      window.addEventListener('pagehide', (e) => { if (!e.persisted) cleanupOnExit(); });
+      window.addEventListener('beforeunload', () => {
+        try { gameInstance?.stop?.(); } catch (_) {}
+      });
     });
   </script>
 </body>
