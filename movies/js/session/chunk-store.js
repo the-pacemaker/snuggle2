@@ -190,6 +190,7 @@ export class ChunkStore {
     this.closed = false;
 
     this.onChunkStored = null;
+    this.onChunkActivity = null;
     this.onChecksumError = null;
     this.onQuotaError = null;
   }
@@ -340,7 +341,10 @@ export class ChunkStore {
       asm.expectedCrc = crc >>> 0;
     }
 
-    if (asm.receivedFrames.size < frameCount) return;
+    if (asm.receivedFrames.size < frameCount) {
+      if (this.onChunkActivity) this.onChunkActivity(chunk);
+      return;
+    }
 
     // Complete chunk assembled: drop in-memory assembly immediately after verifying
     this.assemblies.delete(chunk);
@@ -371,6 +375,10 @@ export class ChunkStore {
         this._pendingWrites.delete(writePromise);
       });
     this._pendingWrites.add(writePromise);
+  }
+
+  dropAssembly(chunk) {
+    this.assemblies.delete(chunk);
   }
 
   _cacheHotChunk(chunk, bytes) {
@@ -473,9 +481,10 @@ export class ChunkStore {
     const keepBehindBytes = CONFIG.KEEP_BEHIND_SEC * this.avgBytesPerSec;
     const safeCutoffByte = Math.max(0, cursorByte - keepBehindBytes);
     const evictBeforeChunk = Math.floor(safeCutoffByte / this.chunkBytes);
-    // Keep chunks 0 & 1 so container header / seek index stays intact
+    // Keep chunks 0 & 1 and tail chunks so container header / seek index stay intact
     let evicted = 0;
-    for (let c = 2; c < evictBeforeChunk; c++) {
+    const maxEvict = Math.max(2, Math.min(evictBeforeChunk, this.totalChunks - 2));
+    for (let c = 2; c < maxEvict; c++) {
       this.hotChunks.delete(c);
       if (this.presence[c]) {
         this.presence[c] = 0;

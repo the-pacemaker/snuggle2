@@ -92,6 +92,10 @@ export class StreamSession {
     this._attachingStream = false;
     this._viewerBlobUrl = null;
     this._lastPlaybackError = null;
+    this._lastStreamMeta = null;
+    this._mediaRecoverCount = 0;
+    this._holdCheckTimer = null;
+    this._holdReadySince = 0;
     this._boundCleanups = [];
 
     this._bindVideoAndVisibility();
@@ -139,8 +143,16 @@ export class StreamSession {
       this._requestWakeLock();
     });
 
-    on(v, 'seeked', () => this._onVideoSeekOrCanPlay());
-    on(v, 'canplay', () => this._onVideoSeekOrCanPlay());
+    on(v, 'seeked', () => {
+      this._onVideoSeekOrCanPlay();
+      this._checkWaitingCleared();
+    });
+    on(v, 'canplay', () => {
+      this._onVideoSeekOrCanPlay();
+      this._checkWaitingCleared();
+    });
+    on(v, 'canplaythrough', () => this._checkWaitingCleared());
+    on(v, 'progress', () => this._checkWaitingCleared());
 
     on(v, 'pause', () => {
       this._scheduleWakeLockPauseRelease();
@@ -153,11 +165,31 @@ export class StreamSession {
 
     on(v, 'error', () => {
       if (this._attachingStream || !v.getAttribute('src')) return;
-      if (this._state.role === 'viewer' && (this._state.phase === PHASES.PREPARING || this._state.phase === PHASES.PLAYING)) {
-        const err = v.error;
-        this._lastPlaybackError = err ? { code: err.code, message: err.message || '' } : { code: 0, message: 'unknown' };
-        this.sendWS({ type: 'mv_unplayable', streamId: this._sessionId });
-        this._fail(ERRORS.UNPLAYABLE_FOR_VIEWER, true);
+      const err = v.error;
+      this._lastPlaybackError = err ? { code: err.code, message: err.message || '' } : { code: 0, message: 'unknown' };
+      if (this._state.role === 'viewer') {
+        const inActivePlayback =
+          this._state.phase === PHASES.PLAYING ||
+          this._state.phase === PHASES.HOLDING ||
+          this._state.phase === PHASES.SEEKING ||
+          this._state.phase === PHASES.RECONNECTING;
+        if (
+          inActivePlayback &&
+          err &&
+          err.code === 2 &&
+          this._playbackSource &&
+          this._chunkStore &&
+          !this._chunkStore.closed &&
+          this._lastStreamMeta &&
+          this._mediaRecoverCount < 3
+        ) {
+          this._recoverViewerMedia();
+          return;
+        }
+        if (this._state.phase === PHASES.PREPARING || inActivePlayback) {
+          this.sendWS({ type: 'mv_unplayable', streamId: this._sessionId });
+          this._fail(ERRORS.UNPLAYABLE_FOR_VIEWER, true);
+        }
       }
     });
 
@@ -180,6 +212,81 @@ export class StreamSession {
         if (this._fileServer) this._fileServer.resume();
       }
     });
+  }
+
+  _checkWaitingCleared() {
+    if (!this._syncGate || !this._syncGate.localWaiting) {
+      this._holdReadySince = 0;
+      return;
+    }
+    const v = this._video;
+    if (v.seeking) return;
+    const pos = v.currentTime || 0;
+    const readyAhead = this._computeReadyAheadSec();
+    const nearEnd = this._syncGate._isNearEnd(pos, CONFIG.RESUME_AT_SEC);
+    const hasChunks = readyAhead >= CONFIG.RESUME_AT_SEC || nearEnd;
+    if (!hasChunks) {
+      this._holdReadySince = 0;
+      return;
+    }
+
+    const bufferedEnough = this._isVideoTimeBuffered(pos, 1.5);
+    const noPendingSwWaits = !this._playbackSource || !this._playbackSource.hasPendingWaits();
+    if (v.readyState >= 3 || bufferedEnough || nearEnd) {
+      this._holdReadySince = 0;
+      this._syncGate.updateLocalState({
+        positionSec: pos,
+        readyAheadSec: readyAhead,
+        waiting: false,
+        videoReady: true,
+      });
+      return;
+    }
+
+    // Some browsers don't advance readyState past 2 while paused in HOLDING;
+    // once chunks are ready and SW isn't waiting, release after a brief settle window.
+    if (noPendingSwWaits) {
+      if (!this._holdReadySince) this._holdReadySince = Date.now();
+      if (Date.now() - this._holdReadySince >= 1200) {
+        this._holdReadySince = 0;
+        this._syncGate.updateLocalState({
+          positionSec: pos,
+          readyAheadSec: readyAhead,
+          waiting: false,
+          videoReady: v.readyState >= 2,
+        });
+      }
+    } else {
+      this._holdReadySince = 0;
+    }
+  }
+
+  async _recoverViewerMedia() {
+    if (this._attachingStream || !this._playbackSource || !this._chunkStore || this._chunkStore.closed || !this._lastStreamMeta) return;
+    this._mediaRecoverCount += 1;
+    const v = this._video;
+    const resumePos = v.currentTime || (this._syncGate ? this._syncGate.localPositionSec : 0) || 0;
+    if (this._syncGate && this._syncGate.phase === PHASES.PLAYING) {
+      this._syncGate.onLocalVideoWaiting();
+    }
+    this._attachingStream = true;
+    try {
+      const retryUrl = await this._playbackSource.activate(this._lastStreamMeta, this._chunkStore.getCachedChunkEntries());
+      v.src = `${retryUrl}&rec=${this._mediaRecoverCount}`;
+      v.load();
+      const ok = await this._waitForVideoMeta(v);
+      if (!ok || !this._sessionId) {
+        this.sendWS({ type: 'mv_unplayable', streamId: this._sessionId });
+        this._fail(ERRORS.UNPLAYABLE_FOR_VIEWER, true);
+        return;
+      }
+      if (resumePos > 0.5) {
+        try { v.currentTime = resumePos; } catch (_) {}
+      }
+    } finally {
+      this._attachingStream = false;
+      this._checkWaitingCleared();
+    }
   }
 
   _onVideoSeekOrCanPlay() {
@@ -508,6 +615,16 @@ export class StreamSession {
         if (phase === PHASES.SEEKING) patch.seekTargetSec = this._syncGate.seekTargetSec;
         if (phase === PHASES.READY) patch.prepareProgress = 1;
         this._patch(patch);
+        if (phase === PHASES.HOLDING) {
+          this._holdReadySince = 0;
+          if (!this._holdCheckTimer) {
+            this._holdCheckTimer = setInterval(() => this._checkWaitingCleared(), 500);
+          }
+        } else {
+          clearInterval(this._holdCheckTimer);
+          this._holdCheckTimer = null;
+          this._holdReadySince = 0;
+        }
         if (phase === PHASES.ENDED) {
           this._wipeStorageKeepSummary();
         }
@@ -552,11 +669,26 @@ export class StreamSession {
         const v = this._video;
         try { v.currentTime = posSec; } catch (_) {}
         if (this._prefetcher && this._chunkStore) {
-          const estByte = Math.floor(posSec * this._chunkStore.avgBytesPerSec);
+          const nearAnchor = Math.abs(posSec - this._prefetcher.anchorTimeSec) <= 60;
+          const estByte = nearAnchor
+            ? this._prefetcher.estimateByteForTime(posSec)
+            : Math.floor(posSec * this._chunkStore.avgBytesPerSec);
           if (this._syncGate && this._syncGate.phase === PHASES.SEEKING) {
-            this._prefetcher.seekTo(estByte);
+            this._prefetcher.seekTo(estByte, posSec);
           } else {
-            this._prefetcher.updateVideoTime(posSec);
+            this._prefetcher.playheadTimeSec = posSec;
+            this._prefetcher.anchorTimeSec = posSec;
+            this._prefetcher.anchorByte = estByte;
+            this._prefetcher.playheadByte = estByte;
+            this._prefetcher.cursorByte = estByte;
+            this._prefetcher.cursorChunk = Math.floor(estByte / this._chunkStore.chunkBytes);
+            this._prefetcher.pump();
+          }
+          if (this._syncGate) {
+            this._syncGate.updateLocalState({
+              positionSec: posSec,
+              readyAheadSec: this._computeReadyAheadSec(),
+            });
           }
         }
         setTimeout(() => this._onVideoSeekOrCanPlay(), 25);
@@ -783,6 +915,7 @@ export class StreamSession {
           mime: (!msg.mime || msg.mime === 'video/x-m4v') ? 'video/mp4' : msg.mime,
           chunkBytes: msg.chunkBytes || CONFIG.CHUNK_BYTES,
         };
+        this._lastStreamMeta = meta;
         const streamUrl = await this._playbackSource.activate(meta, this._chunkStore.getCachedChunkEntries());
         let metaOk = false;
 
@@ -837,10 +970,15 @@ export class StreamSession {
       }
     };
 
+    this._chunkStore.onChunkActivity = (chunk) => {
+      if (this._prefetcher) this._prefetcher.onChunkActivity(chunk);
+    };
+
     this._chunkStore.onChunkStored = (chunk, bytes) => {
       if (this._playbackSource) this._playbackSource.notifyChunkReady(chunk, bytes);
       if (this._prefetcher) this._prefetcher.onChunkStored(chunk);
       maybeAttachStream();
+      this._checkWaitingCleared();
     };
 
     this._chunkStore.onChecksumError = (chunk) => {
@@ -988,7 +1126,7 @@ export class StreamSession {
         ) {
           this._lateAnchorApplied = true;
           const targetByte = Math.floor(msg.positionSec * this._chunkStore.avgBytesPerSec);
-          this._prefetcher.reanchor(targetByte);
+          this._prefetcher.seekTo(targetByte, msg.positionSec);
         }
         if (this._syncGate) this._syncGate.handleMessage(msg);
         break;
@@ -1020,11 +1158,13 @@ export class StreamSession {
     if (this._state.role === 'host') {
       const cur = this._video.currentTime || 0;
       const remoteAhead = this._syncGate.remote.readyAheadSec || 0;
-      const minBack = Math.max(0, cur - Math.max(0, CONFIG.KEEP_BEHIND_SEC - 15));
+      const minBack = Math.max(0, cur - Math.max(0, CONFIG.KEEP_BEHIND_SEC - 10));
       const maxAhead = cur + Math.max(0, remoteAhead - CONFIG.SEEK_AT_SEC);
       insideReady = sec >= minBack && sec <= maxAhead;
     } else if (this._chunkStore) {
-      const targetByte = Math.floor(sec * this._chunkStore.avgBytesPerSec);
+      const targetByte = this._prefetcher
+        ? this._prefetcher.estimateByteForTime(sec)
+        : Math.floor(sec * this._chunkStore.avgBytesPerSec);
       insideReady = this._isVideoTimeBuffered(sec, CONFIG.SEEK_AT_SEC) ||
         this._chunkStore.readyAheadSec(targetByte) >= CONFIG.SEEK_AT_SEC;
     }
@@ -1079,6 +1219,9 @@ export class StreamSession {
 
   async _wipeStorageKeepSummary() {
     this._releaseWakeLock();
+    clearInterval(this._holdCheckTimer);
+    this._holdCheckTimer = null;
+    this._holdReadySince = 0;
     if (this._prefetcher) {
       this._prefetcher.stop();
       this._prefetcher = null;
@@ -1102,6 +1245,11 @@ export class StreamSession {
 
   async _teardownTransportAndMedia() {
     this._releaseWakeLock();
+    clearInterval(this._holdCheckTimer);
+    this._holdCheckTimer = null;
+    this._holdReadySince = 0;
+    this._lastStreamMeta = null;
+    this._mediaRecoverCount = 0;
     if (this._syncGate) {
       this._syncGate.stop();
       this._syncGate = null;

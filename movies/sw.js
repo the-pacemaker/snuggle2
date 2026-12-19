@@ -8,7 +8,8 @@
 const OPFS_ROOT_DIR = 'snuggle-stream';
 const MAX_RANGE_BYTES = 2 * 1024 * 1024; // 2 MiB cap per 206 response
 const MAX_MEM_CHUNKS = 32; // ~8 MiB hot chunk RAM cache for zero-disk-wait playback & seeks
-const CHUNK_WAIT_TIMEOUT_MS = 25000;
+const CHUNK_WAIT_TIMEOUT_MS = 45000;
+const CHUNK_NEED_REMIND_MS = 3000;
 
 const sessionMetaCache = new Map();
 const chunkWaiters = new Map(); // `${sessionId}:${chunk}` -> Set<{ resolve, reject, timer }>
@@ -211,33 +212,42 @@ function waitForChunk(sessionId, chunkIndex, meta = null) {
       set = new Set();
       chunkWaiters.set(key, set);
     }
+    let lastRemindAt = Date.now();
+    const cleanup = () => {
+      clearInterval(poll);
+      clearTimeout(entry.timer);
+    };
     const entry = {
       resolve: () => {
-        clearInterval(poll);
+        cleanup();
         resolve();
       },
       reject: (err) => {
-        clearInterval(poll);
+        cleanup();
         reject(err);
       },
       timer: null,
     };
-    // Safety poll in case a postMessage happened during SW restart
+    // Safety poll in case a postMessage happened during SW restart, plus periodic sw_need reminders
     const poll = setInterval(async () => {
       const f = await readChunkSource(sessionId, chunkIndex, meta);
       if (f) {
         set.delete(entry);
         if (set.size === 0) chunkWaiters.delete(key);
-        clearTimeout(entry.timer);
-        clearInterval(poll);
+        cleanup();
         resolve();
+        return;
+      }
+      if (Date.now() - lastRemindAt >= CHUNK_NEED_REMIND_MS) {
+        lastRemindAt = Date.now();
+        notifyClients({ t: 'sw_need', sessionId, chunk: chunkIndex, urgent: true });
       }
     }, 250);
 
     entry.timer = setTimeout(() => {
       set.delete(entry);
       if (set.size === 0) chunkWaiters.delete(key);
-      clearInterval(poll);
+      cleanup();
       reject(new Error(`Timeout waiting for chunk ${chunkIndex}`));
     }, CHUNK_WAIT_TIMEOUT_MS);
 

@@ -11,9 +11,9 @@
   <link rel="icon" href="data:,">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;800&display=swap" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Pacifico&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=3">
+  <link rel="stylesheet" href="css/styles.css?v=4">
   <style>
     body, body.loaded {
       opacity: 1 !important;
@@ -170,15 +170,15 @@
     }
 
     .leave-confirm-card {
-      background: #2f1e0b;
+      background: var(--bg-card, #876a4b);
       padding: 24px;
-      border-radius: 16px;
+      border-radius: 14px;
       width: 100%;
       max-width: 320px;
       text-align: center;
-      color: #fff8f0;
-      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
-      border: 1px solid rgba(255, 248, 240, 0.14);
+      color: var(--text-heading, #fff);
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+      border: 1px solid rgba(244, 162, 97, 0.25);
     }
 
     .leave-confirm-prompt {
@@ -197,33 +197,33 @@
     .leave-confirm-btn {
       flex: 1;
       padding: 10px 16px;
-      border-radius: 10px;
+      border-radius: 8px;
       font-weight: 600;
       font-size: 14px;
       cursor: pointer;
       font-family: inherit;
-      transition: background 0.18s ease, border-color 0.18s ease;
+      transition: all 0.2s;
     }
 
     .leave-confirm-cancel {
-      background: rgba(255, 248, 240, 0.06);
-      border: 1px solid rgba(255, 248, 240, 0.2);
-      color: #fff8f0;
+      background: transparent;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: rgba(255, 255, 255, 0.9);
     }
 
     .leave-confirm-cancel:hover {
-      background: rgba(255, 248, 240, 0.12);
+      background: rgba(255, 255, 255, 0.08);
       color: #fff;
     }
 
     .leave-confirm-leave {
-      background: #c84227;
+      background: var(--accent-coral, #e76f51);
       border: none;
-      color: #ffffff;
+      color: #fff;
     }
 
     .leave-confirm-leave:hover {
-      background: #ad371f;
+      background: #d05f43;
     }
   </style>
 </head>

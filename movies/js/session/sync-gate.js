@@ -342,12 +342,16 @@ export class SyncGate {
     if (this.stopped) return;
     const clamped = Math.max(0, this.localDurationSec ? Math.min(this.localDurationSec, targetSec) : targetSec);
     this.seekTargetSec = clamped;
+    this.localWaiting = false;
 
     if (isInsideReady) {
       this.suppressWaitUntil = Date.now() + CONFIG.STALL_DEBOUNCE_MS;
       this.localPositionSec = clamped;
       if (this.onApplySeek) this.onApplySeek(clamped);
       this.sendSync({ type: 'mv_seek', positionSec: clamped, buffering: false, seq: ++this.seq });
+      if (this.phase === PHASES.HOLDING) {
+        this._evaluateState();
+      }
     } else {
       clearInterval(this.countdownTimer);
       this.countdownTimer = null;
@@ -531,6 +535,7 @@ export class SyncGate {
         const pos = typeof msg.positionSec === 'number' ? msg.positionSec : 0;
         this.seekTargetSec = pos;
         this.suppressWaitUntil = Date.now() + CONFIG.STALL_DEBOUNCE_MS;
+        this.localWaiting = false;
         if (msg.buffering) {
           clearInterval(this.countdownTimer);
           this.countdownTimer = null;
@@ -544,6 +549,9 @@ export class SyncGate {
         } else {
           this.localPositionSec = pos;
           if (this.onApplySeek) this.onApplySeek(pos);
+          if (this.phase === PHASES.HOLDING) {
+            this._evaluateState();
+          }
         }
         break;
       }

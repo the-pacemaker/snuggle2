@@ -56,6 +56,7 @@ export class PlaybackSource {
     this.registration = null;
     this.swListener = null;
     this.waitTimers = new Map();
+    this.pendingChunks = new Set();
     this.closed = false;
     this.swVerified = false;
   }
@@ -104,6 +105,7 @@ export class PlaybackSource {
 
       if (msg.t === 'sw_need' && Number.isInteger(msg.chunk)) {
         const chunk = msg.chunk;
+        this.pendingChunks.add(chunk);
         if (!this.waitTimers.has(chunk)) {
           const t = setTimeout(() => {
             this.waitTimers.delete(chunk);
@@ -119,7 +121,12 @@ export class PlaybackSource {
     navigator.serviceWorker.addEventListener('message', this.swListener);
   }
 
+  hasPendingWaits() {
+    return this.pendingChunks.size > 0 || this.waitTimers.size > 0;
+  }
+
   notifyChunkReady(chunk, bytes = null) {
+    this.pendingChunks.delete(chunk);
     const timer = this.waitTimers.get(chunk);
     if (timer) {
       clearTimeout(timer);
@@ -176,6 +183,7 @@ export class PlaybackSource {
     this.closed = true;
     for (const t of this.waitTimers.values()) clearTimeout(t);
     this.waitTimers.clear();
+    this.pendingChunks.clear();
     if (this.swListener && 'serviceWorker' in navigator) {
       navigator.serviceWorker.removeEventListener('message', this.swListener);
       this.swListener = null;

@@ -379,6 +379,10 @@ test('Prefetcher prioritizes head/tail, drops to quiet concurrency at 60s, and c
   prefetcher.onChecksumError(10);
   assert.equal(fatal, null);
   prefetcher.onChecksumError(10);
+  assert.equal(fatal, null);
+  prefetcher.onChecksumError(10);
+  assert.equal(fatal, null);
+  prefetcher.onChecksumError(10);
   assert.equal(fatal, ERRORS.CONNECTION_LOST);
 
   prefetcher.stop();
@@ -484,7 +488,170 @@ test('SyncGate coordinates preparing->ready, 300ms stall debounce, hold/release,
   gate.handleMessage({ type: 'mv_seek_ready', readyAheadSec: 10 });
   assert.ok(sent.some((m) => m.type === 'mv_release' && m.silent === true));
 
+  // Verify seeking back into buffered video while HOLDING clears localWaiting and releases
+  gate.setPhase(PHASES.PLAYING);
+  gate.updateLocalState({ positionSec: 60, readyAheadSec: 0, waiting: false, videoReady: true });
+  gate.onLocalVideoWaiting();
+  assert.equal(gate.phase, PHASES.HOLDING);
+  assert.equal(gate.localWaiting, true);
+  sent.length = 0;
+  gate.updateLocalState({ readyAheadSec: 20 });
+  gate.handleMessage({ type: 'mv_heartbeat', phase: PHASES.HOLDING, positionSec: 60, readyAheadSec: 20, waiting: false, videoReady: true });
+  gate.requestSeek(50, true);
+  assert.equal(gate.localWaiting, false);
+  assert.ok(sent.some((m) => m.type === 'mv_seek' && m.positionSec === 50 && m.buffering === false));
+  assert.ok(sent.some((m) => m.type === 'mv_release'));
+
   gate.stop();
+});
+
+test('Prefetcher recovers lost/stalled chunks, avoids thrashing VBR cursor, and keeps 30s+ watched buffer', async () => {
+  const storage = createMemoryStorageAdapter(100 * 1024 * 1024);
+  const totalChunks = 40;
+  const sizeBytes = totalChunks * CONFIG.CHUNK_BYTES;
+  // 5s per chunk -> 200s movie
+  const store = new ChunkStore({
+    sessionId: 'stall_vbr_test',
+    transferId: 66,
+    sizeBytes,
+    durationSec: totalChunks * 5,
+    storage,
+  });
+  await store.init();
+
+  const sentCtl = [];
+  const transport = {
+    isOpen: () => true,
+    sendCtl(m) { sentCtl.push(m); return true; },
+  };
+
+  const prefetcher = new Prefetcher({
+    transferId: 66,
+    chunkStore: store,
+    transport,
+  });
+  prefetcher.start();
+
+  // Simulate chunks 0, 1, 2, 4 arriving while chunk 3 was lost
+  for (const c of [0, 1, 2, 4]) {
+    await store.writeChunk(c, new Uint8Array(CONFIG.CHUNK_BYTES));
+    prefetcher.onChunkStored(c);
+  }
+  prefetcher.requestChunk(3, false);
+  const info3 = prefetcher.inFlight.get(3);
+  assert.ok(info3);
+  // Active chunk receiving frames is NOT retried prematurely
+  prefetcher.onChunkActivity(3);
+  assert.deepEqual(prefetcher._checkStalls(Date.now()), []);
+
+  // Once idle beyond CHUNK_STALL_GAP_MS with chunk 4 present ahead, chunk 3 is retried urgently
+  sentCtl.length = 0;
+  const retried = prefetcher._checkStalls(info3.lastActivityAt + CONFIG.CHUNK_STALL_GAP_MS + 100);
+  assert.deepEqual(retried, [3]);
+  assert.equal(sentCtl.some((m) => m.t === 'get' && m.chunk === 3 && m.urgent === true), true);
+
+  // Stale urgent chunk requested via requestUrgent(3) is re-requested when idle >= 1500ms
+  sentCtl.length = 0;
+  prefetcher.inFlight.get(3).lastActivityAt = Date.now() - 2000;
+  prefetcher.requestUrgent(3);
+  assert.equal(sentCtl.some((m) => m.t === 'get' && m.chunk === 3 && m.urgent === true), true);
+
+  // VBR cursor landmark: actual byte cursor is 5 chunks ahead of linear t * avgBytesPerSec.
+  // updateVideoTime must NOT overwrite cursorByte back and cause cancel thrashing.
+  await store.writeChunk(3, new Uint8Array(CONFIG.CHUNK_BYTES));
+  prefetcher.onChunkStored(3);
+  prefetcher.playheadTimeSec = 20; // linear = chunk 4
+  prefetcher.onPlaybackCursor(10 * CONFIG.CHUNK_BYTES); // actual VBR offset = chunk 10
+  sentCtl.length = 0;
+  prefetcher.updateVideoTime(21);
+  assert.ok(prefetcher.cursorByte >= 10 * CONFIG.CHUNK_BYTES, 'cursorByte must stay anchored to sw_cursor');
+  prefetcher.onPlaybackCursor(11 * CONFIG.CHUNK_BYTES);
+  assert.equal(sentCtl.some((m) => m.t === 'cancel'), false, 'VBR advance must not thrash cancel/reanchor');
+
+  // Watched rewind buffer retention: at playhead chunk 15 (75s), KEEP_BEHIND_SEC (>=30s) retains recent watched chunks
+  for (let c = 5; c <= 16; c++) {
+    await store.writeChunk(c, new Uint8Array(CONFIG.CHUNK_BYTES));
+    prefetcher.onChunkStored(c);
+  }
+  prefetcher.playheadByte = 15 * CONFIG.CHUNK_BYTES;
+  await store.evictBehind(prefetcher.playheadByte);
+  // 45s behind chunk 15 (5s/chunk) = 9 chunks -> chunks 6..15 must remain present (>30s rewind!)
+  for (let c = 9; c <= 15; c++) {
+    assert.equal(store.has(c), true, `Chunk ${c} within 30s rewind window must remain stored`);
+  }
+  assert.equal(store.has(0), true, 'Header chunk 0 must remain');
+  assert.equal(store.has(1), true, 'Header chunk 1 must remain');
+
+  prefetcher.stop();
+  await store.wipe();
+});
+
+test('HostFileServer re-queues chunk when sendFrame fails or aborted chunk is re-requested', async () => {
+  const totalBytes = 2 * CONFIG.CHUNK_BYTES;
+  const sourceBytes = crypto.randomBytes(totalBytes);
+  const mockFile = {
+    size: totalBytes,
+    slice(start, end) {
+      const sub = sourceBytes.subarray(start, end);
+      return {
+        async arrayBuffer() {
+          return sub.buffer.slice(sub.byteOffset, sub.byteOffset + sub.byteLength);
+        },
+      };
+    },
+  };
+
+  let failSend = true;
+  let open = true;
+  let framesOk = 0;
+  const fakeTransport = {
+    isOpen: () => open,
+    waitForBackpressure: async () => true,
+    sendFrame() {
+      if (failSend) {
+        open = false;
+        return false;
+      }
+      framesOk += 1;
+      return true;
+    },
+  };
+
+  const server = new HostFileServer({
+    file: mockFile,
+    transferId: 101,
+    transport: fakeTransport,
+  });
+
+  server.handleMessage({ t: 'get', id: 101, chunk: 0, urgent: true });
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(server.servedChunks, 0, 'Failed sendFrame must not mark chunk served');
+  assert.equal(server.urgentQueue.includes(0), true, 'Failed chunk must stay queued for resume');
+
+  failSend = false;
+  open = true;
+  server.resume();
+  for (let i = 0; i < 30 && server.servedChunks < 1; i++) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  assert.equal(server.servedChunks, 1);
+  assert.ok(framesOk > 0);
+
+  // If an active chunk is marked activeAbort while pumping, enqueue must re-queue it rather than ignoring it
+  server.activeChunk = 1;
+  server.activeAbort = true;
+  server.pumping = true;
+  server.enqueue(1, false);
+  assert.equal(server.prefetchQueue.includes(1), true);
+  server.pumping = false;
+  server.activeChunk = -1;
+  server.activeAbort = false;
+  server.resume();
+  for (let i = 0; i < 30 && server.servedChunks < 2; i++) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  assert.equal(server.servedChunks, 2);
+  server.stop();
 });
 
 test('Server sync relays mv_* messages, replays mv_offer_snapshot to late joiners, and clears on host leave', async () => {

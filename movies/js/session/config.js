@@ -7,16 +7,19 @@ export const CONFIG = Object.freeze({
   CHUNK_BYTES: 256 * 1024,           // 256 KiB unit of request & storage for snappy seeks
   FRAME_BYTES: 16 * 1024,            // 16 KiB frame on data channel
   BUFFER_TARGET_SEC: 180,            // keep 3 min ready ahead
-  QUIET_AFTER_SEC: 45,               // gentle fetching above 45 s ready
-  START_AT_SEC: 4,                   // minimum ready before automatic start
-  SEEK_AT_SEC: 2,                    // minimum ready before automatic seek resume
-  HOLD_BELOW_SEC: 1.5,               // hold playback below 1.5 s ready
-  RESUME_AT_SEC: 4,                  // resume at or above 4 s ready
-  KEEP_BEHIND_SEC: 60,               // retain 60 s behind playhead
+  QUIET_AFTER_SEC: 60,               // gentle fetching above 60 s ready
+  START_AT_SEC: 8,                   // minimum ready before automatic start
+  SEEK_AT_SEC: 3,                    // minimum ready before automatic seek resume
+  HOLD_BELOW_SEC: 2,                 // hold playback below 2 s ready
+  RESUME_AT_SEC: 10,                 // resume at or above 10 s ready
+  KEEP_BEHIND_SEC: 45,               // retain ~45 s behind playhead (safe 30 s+ rewind buffer)
   MAX_INFLIGHT: 6,                   // concurrent chunk requests
-  MAX_INFLIGHT_QUIET: 2,             // concurrent requests in quiet mode
+  MAX_INFLIGHT_QUIET: 3,             // concurrent requests in quiet mode
   BACKPRESSURE_BYTES: 256 * 1024,    // pause host sends above 256 KiB queued
   MAX_SW_RANGE_BYTES: 2 * 1024 * 1024, // cap each 206 response at 2 MiB
+  CHUNK_STALL_URGENT_MS: 3500,       // retry stalled urgent/playhead chunk after 3.5 s
+  CHUNK_STALL_GAP_MS: 2500,          // retry skipped/out-of-order missing chunk after 2.5 s
+  CHUNK_STALL_PREFETCH_MS: 10000,    // retry stalled prefetch chunk after 10 s
   HEARTBEAT_MS: 1000,                // heartbeat interval during active session
   RECONNECT_GRACE_MS: 5000,          // mark reconnecting after 5 s silence
   RECONNECT_FAIL_MS: 60000,          // give up after 60 s disconnect

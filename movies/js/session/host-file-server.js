@@ -53,10 +53,9 @@ export class HostFileServer {
   }
 
   enqueue(chunk, urgent) {
-    if (this.activeChunk === chunk) {
+    if (this.activeChunk === chunk && !this.activeAbort) {
       if (urgent) {
         this.activeUrgent = true;
-        this.activeAbort = false;
       }
       return;
     }
@@ -144,7 +143,17 @@ export class HostFileServer {
           crc,
           payload,
         });
-        this.transport.sendFrame(packet);
+        const sent = this.transport.sendFrame(packet);
+        if (!sent) {
+          if (!this.stopped && !this.activeAbort) {
+            if (urgent) {
+              if (!this.urgentQueue.includes(chunk)) this.urgentQueue.unshift(chunk);
+            } else if (!this.prefetchQueue.includes(chunk)) {
+              this.prefetchQueue.unshift(chunk);
+            }
+          }
+          return;
+        }
       }
 
       this.servedChunks += 1;
